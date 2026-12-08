@@ -13,9 +13,9 @@ import (
 
 const zendeskBrowserCookie = "triagelab_zendesk_oauth"
 
-func oauthCookie(value string, maxAge int) *http.Cookie {
+func oauthCookie(value string, maxAge int, secure bool) *http.Cookie {
 	return &http.Cookie{Name: zendeskBrowserCookie, Value: value, Path: ticketflow.OAuthCallbackPath,
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge}
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge, Secure: secure}
 }
 
 // zendeskAuthorize starts the browser OAuth flow for one Zendesk connection.
@@ -32,7 +32,7 @@ func (s *Server) zendeskAuthorize(w http.ResponseWriter, r *http.Request, conn *
 		actor := actorFrom(r.Context())
 		s.rememberOAuthInitiator(conn.id+"."+browser, actor)
 		s.recordAudit(actor, "ticket.oauth.start", conn.id, "ok", "")
-		http.SetCookie(w, oauthCookie(conn.id+"."+browser, int(ticketflow.OAuthWindow/time.Second)))
+		http.SetCookie(w, oauthCookie(conn.id+"."+browser, int(ticketflow.OAuthWindow/time.Second), requestSecure(r)))
 		jsonResponse(w, 200, map[string]string{"url": target})
 	}
 }
@@ -77,7 +77,7 @@ func (s *Server) zendeskCallback(w http.ResponseWriter, r *http.Request) {
 		result = "failed"
 	}
 	s.recordAudit(initiator, "ticket.oauth.finish", id, result, "")
-	http.SetCookie(w, oauthCookie("", -1))
+	http.SetCookie(w, oauthCookie("", -1, requestSecure(r)))
 	http.Redirect(w, r, "/tickets?zendesk="+result, http.StatusSeeOther)
 }
 

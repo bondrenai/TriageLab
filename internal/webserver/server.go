@@ -649,11 +649,13 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) runRoute(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/runs/"), "/")
-	if len(parts) > 2 || !runID.MatchString(parts[0]) {
+	// Every run directory is joined from this exact value, so the allow-list
+	// check governs the variable that is used, not a separate read of it.
+	id := parts[0]
+	if len(parts) > 2 || !runID.MatchString(id) {
 		fail(w, 404, "Run not found")
 		return
 	}
-	id := parts[0]
 	if len(parts) == 2 && parts[1] == "chat" {
 		s.chatRoute(w, r, id)
 		return
@@ -808,8 +810,13 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request, id, name strin
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(content))
 }
 
+// safeUploadName reports whether a multipart filename may become an
+// attachment inventory path and a file below the temporary upload directory.
+// fs.ValidPath is the stricter inventory rule; filepath.IsLocal restates the
+// containment rule for the file write in the form static analysis recognizes.
 func safeUploadName(name string) bool {
-	return name != "." && fs.ValidPath(name) && !strings.Contains(name, `\`) && strings.IndexFunc(name, unicode.IsControl) < 0 && len(name) <= 512 && strings.Count(name, "/") < 16
+	return name != "." && fs.ValidPath(name) && filepath.IsLocal(name) &&
+		!strings.Contains(name, `\`) && strings.IndexFunc(name, unicode.IsControl) < 0 && len(name) <= 512 && strings.Count(name, "/") < 16
 }
 
 func (s *Server) ingestUpload(w http.ResponseWriter, r *http.Request) (casefile.Case, error) {

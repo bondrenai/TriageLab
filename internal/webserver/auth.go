@@ -67,7 +67,7 @@ func (s *Server) currentSessionIdentity(g *gate, token string) (auth.Identity, b
 		if err != nil {
 			return auth.Identity{}, false, errUserStoreUnavailable
 		}
-		if !exists || user.Disabled || user.Password == "" || identity.CredentialDigest != auth.PasswordDigest(user.Password) {
+		if !exists || user.Disabled || user.PasswordHash == "" || identity.CredentialDigest != auth.PasswordDigest(user.PasswordHash) {
 			g.sessions.End(token)
 			return auth.Identity{}, false, nil
 		}
@@ -252,9 +252,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g.limiter.RecordSuccess(input.Username)
-	identity := auth.Identity{Username: user.Username, Role: user.Role, Via: "password", CredentialDigest: auth.PasswordDigest(user.Password)}
+	identity := auth.Identity{Username: user.Username, Role: user.Role, Via: "password", CredentialDigest: auth.PasswordDigest(user.PasswordHash)}
 	s.recordAudit(identity, "auth.login", user.Username, "ok", string(user.Role))
-	s.startSession(w, identity)
+	s.startSession(w, r, identity)
 }
 
 // loginAuditTarget names a failed login's account only when it exists. The
@@ -270,13 +270,21 @@ func (s *Server) loginAuditTarget(g *gate, username string) string {
 	return username
 }
 
-func (s *Server) startSession(w http.ResponseWriter, identity auth.Identity) {
+// requestSecure reports whether a request arrived over TLS. Cookies are marked
+// Secure only then. The UI is served over plain HTTP on a loopback listener
+// reached through a port forward or SSH tunnel, and browsers that do not treat
+// http://localhost as trustworthy silently drop Secure cookies there, which
+// would end sign-in. The server rejects every non-loopback Host, and each
+// cookie is HttpOnly and host-only.
+func requestSecure(r *http.Request) bool { return r.TLS != nil }
+
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, identity auth.Identity) {
 	token, err := s.auth.sessions.Start(identity)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "Could not start a session")
 		return
 	}
-	http.SetCookie(w, auth.SessionCookieFor(token, int(auth.SessionLifetime/time.Second)))
+	http.SetCookie(w, auth.SessionCookieFor(token, int(auth.SessionLifetime/time.Second), requestSecure(r)))
 	jsonResponse(w, http.StatusOK, sessionResponse{Authenticated: true, Username: identity.Username,
 		Role: string(identity.Role), Via: identity.Via, OIDCEnabled: s.auth.oidc != nil})
 }
@@ -288,11 +296,19 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		}
 		s.auth.sessions.End(cookie.Value)
 	}
-	http.SetCookie(w, auth.SessionCookieFor("", -1))
+	http.SetCookie(w, auth.SessionCookieFor("", -1, requestSecure(r)))
 	jsonResponse(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 const oidcStateCookie = "triagelab_oidc_state"
+
+// oidcStateCookieFor builds the single-use state cookie. Lax (not Strict)
+// because the identity provider redirects the browser back here cross-site;
+// the state value is the CSRF defense.
+func oidcStateCookieFor(value string, maxAge int, secure bool) *http.Cookie {
+	return &http.Cookie{Name: oidcStateCookie, Value: value, Path: "/api/auth/oidc/callback",
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge, Secure: secure}
+}
 
 func (s *Server) oidcStart(w http.ResponseWriter, r *http.Request) {
 	if s.auth == nil || s.auth.oidc == nil {
@@ -304,10 +320,7 @@ func (s *Server) oidcStart(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "Could not start single sign-on")
 		return
 	}
-	// Lax (not Strict) because the identity provider redirects the browser
-	// back here cross-site; the state value is the CSRF defense.
-	http.SetCookie(w, &http.Cookie{Name: oidcStateCookie, Value: state, Path: "/api/auth/oidc/callback",
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+	http.SetCookie(w, oidcStateCookieFor(state, 600, requestSecure(r)))
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
@@ -336,13 +349,13 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordAudit(identity, "auth.oidc.login", identity.Username, "ok", string(identity.Role))
-	http.SetCookie(w, &http.Cookie{Name: oidcStateCookie, Value: "", Path: "/api/auth/oidc/callback", MaxAge: -1})
-	http.SetCookie(w, auth.SessionCookieFor(token, int(auth.SessionLifetime/time.Second)))
+	http.SetCookie(w, oidcStateCookieFor("", -1, requestSecure(r)))
+	http.SetCookie(w, auth.SessionCookieFor(token, int(auth.SessionLifetime/time.Second), requestSecure(r)))
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (s *Server) oidcFailure(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: oidcStateCookie, Value: "", Path: "/api/auth/oidc/callback", MaxAge: -1})
+	http.SetCookie(w, oidcStateCookieFor("", -1, requestSecure(r)))
 	http.Redirect(w, r, "/login?signin=failed", http.StatusSeeOther)
 }
 

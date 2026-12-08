@@ -266,7 +266,8 @@ func (c *Client) rpcCall(ctx context.Context, method string, params map[string]a
 		return nil, err
 	}
 	id := hex.EncodeToString(random)
-	requestParams := make(map[string]any, len(params)+1)
+	// A size hint only; the _meta member below may grow the map by one entry.
+	requestParams := make(map[string]any, len(params))
 	for key, value := range params {
 		requestParams[key] = value
 	}
