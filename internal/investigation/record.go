@@ -353,7 +353,8 @@ func (p preserved) encode(typed any) ([]byte, error) {
 		return nil, err
 	}
 	modelled := jsonNames(reflect.TypeOf(typed))
-	result := make(map[string]json.RawMessage, len(p.members)+len(current))
+	// The hint counts members and the type's fields, never encoded sizes.
+	result := make(map[string]json.RawMessage, len(p.members)+len(modelled))
 	for name, value := range p.members {
 		if !modelled[name] {
 			result[name] = value

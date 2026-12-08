@@ -2,6 +2,7 @@ package webserver
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,6 +52,58 @@ func TestAPIRequiresSignIn(t *testing.T) {
 	}
 	if w := requestAs(s, admin, "GET", "/api/settings", nil); w.Code != 401 {
 		t.Fatalf("session survived logout: %d", w.Code)
+	}
+}
+
+// TestCookieSecureFollowsTransport checks every browser cookie: Secure only
+// for a request that arrived over TLS. The loopback UI is plain HTTP, where a
+// Secure cookie is dropped by browsers that distrust http://localhost.
+func TestCookieSecureFollowsTransport(t *testing.T) {
+	s := newTestServer(t, nil)
+	login := func(url string, state *tls.ConnectionState) *http.Cookie {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, url, strings.NewReader(`{"username":"admin","password":"admin-password-1"}`))
+		r.Header.Set("X-TriageLab-Request", "1")
+		r.TLS = state
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatalf("login %s: %d %s", url, w.Code, w.Body)
+		}
+		cookies := w.Result().Cookies()
+		if len(cookies) != 1 || cookies[0].Name != auth.SessionCookie {
+			t.Fatalf("login %s: unexpected cookies %v", url, cookies)
+		}
+		return cookies[0]
+	}
+	if login("http://localhost:8080/api/auth/login", nil).Secure {
+		t.Fatal("a plain-HTTP sign-in must not mark its session cookie Secure")
+	}
+	if !login("https://localhost:8443/api/auth/login", &tls.ConnectionState{}).Secure {
+		t.Fatal("a TLS sign-in must mark its session cookie Secure")
+	}
+
+	// The single-use OIDC state and Zendesk OAuth cookies, including the
+	// cookies that clear them, share the rule.
+	plain := httptest.NewRequest(http.MethodGet, "http://localhost:8080/", nil)
+	overTLS := httptest.NewRequest(http.MethodGet, "https://localhost:8443/", nil)
+	overTLS.TLS = &tls.ConnectionState{}
+	for name, build := range map[string]func(value string, maxAge int, secure bool) *http.Cookie{
+		"session":    auth.SessionCookieFor,
+		"oidc state": oidcStateCookieFor,
+		"zendesk":    oauthCookie,
+	} {
+		for _, issued := range []struct {
+			value  string
+			maxAge int
+		}{{"value", 600}, {"", -1}} {
+			if !build(issued.value, issued.maxAge, requestSecure(overTLS)).Secure {
+				t.Fatalf("%s cookie (max-age %d) over TLS must be Secure", name, issued.maxAge)
+			}
+			if build(issued.value, issued.maxAge, requestSecure(plain)).Secure {
+				t.Fatalf("%s cookie (max-age %d) over plain HTTP must not be Secure", name, issued.maxAge)
+			}
+		}
 	}
 }
 
@@ -228,7 +281,8 @@ func oidcSessionCookie(t *testing.T, s *Server, identity auth.Identity) *http.Co
 	if err != nil {
 		t.Fatal(err)
 	}
-	return auth.SessionCookieFor(token, 3600)
+	// Like every test request, this session is used over plain HTTP.
+	return auth.SessionCookieFor(token, 3600, requestSecure(httptest.NewRequest(http.MethodGet, "http://localhost:8080/", nil)))
 }
 
 func TestLastLocalAdminGuard(t *testing.T) {

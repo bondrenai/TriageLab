@@ -134,6 +134,12 @@ OpenID Connect flow verifies ID-token signatures against the provider's JWKS
 with PKCE, one-time state, and nonce checks. Sign-in attempts are rate-limited
 per account, and each report records who started it.
 
+Browser cookies (the session, the single sign-on state, and the Zendesk
+authorization) are HttpOnly and host-only, and are marked `Secure` only for a
+request that arrived over TLS. The listener serves plain HTTP, so on the
+supported port-forward or SSH-tunnel path they are not `Secure`: their
+confidentiality rests on the privacy of that tunnel.
+
 Ticket connections are defined and edited by admins in the workspace UI. A
 pasted source token rests only in the connection registry, a mode-0600 file
 inside the private `.tickets` directory beside the reports; it is registered

@@ -105,12 +105,14 @@ func (s *SessionStore) End(token string) {
 	delete(s.sessions, tokenHash(token))
 }
 
-// Cookie builds the session cookie for a response. The UI is reached over
-// plain HTTP through a port forward, so the Secure attribute stays off; the
-// server is loopback-only and the cookie is Host-only and SameSite=Strict.
-func SessionCookieFor(token string, maxAge int) *http.Cookie {
+// SessionCookieFor builds the session cookie for a response. The cookie is
+// Host-only and SameSite=Strict. Secure follows the transport: it is set only
+// when secure reports that the request arrived over TLS. The UI is reached
+// over plain HTTP through a loopback port forward, and browsers that do not
+// treat http://localhost as trustworthy silently drop Secure cookies there.
+func SessionCookieFor(token string, maxAge int, secure bool) *http.Cookie {
 	return &http.Cookie{Name: SessionCookie, Value: token, Path: "/", HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, MaxAge: maxAge}
+		SameSite: http.SameSiteStrictMode, MaxAge: maxAge, Secure: secure}
 }
 
 func encodeToken(raw []byte) string {

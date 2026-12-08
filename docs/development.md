@@ -210,6 +210,25 @@ minutes because the sign-in tests hash passwords.
 `make lint` and `make vulncheck` download pinned staticcheck and govulncheck
 builds with `go run`, so they need network access to the Go module proxy.
 
+GitHub's default CodeQL setup runs the `go-code-scanning` suite on pushes and
+pull requests. To reproduce a finding with its full data-flow path before
+pushing, download the [CodeQL
+bundle](https://github.com/github/codeql-action/releases) and run the same
+suite from the repository root:
+
+```sh
+codeql database create /tmp/triagelab-codeql --language=go --source-root=.
+codeql database analyze /tmp/triagelab-codeql go-code-scanning.qls \
+  --format=sarif-latest --output=/tmp/triagelab-go.sarif
+```
+
+CodeQL follows a path guard only on the exact value that later reaches the
+file operation: `filepath.IsLocal`, `strings.HasPrefix`, or a regexp check must
+apply to that variable. A check on another read of the same value, such as
+`runID.MatchString(parts[0])` before `id := parts[0]`, leaves the path flagged.
+`fs.ValidPath` and validation hidden behind a function that returns an error
+are not followed.
+
 Inspect template and agent readiness before diagnosing a model problem:
 
 ```sh

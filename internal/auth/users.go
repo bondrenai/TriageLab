@@ -30,15 +30,15 @@ const (
 	maxPasswordUTF8 = 512
 )
 
-// User is one local account. Password holds the encoded PBKDF2 hash and is
-// never serialized back to clients.
+// User is one local account. PasswordHash holds the encoded PBKDF2 hash under
+// the on-disk "password" member and is never serialized back to clients.
 type User struct {
-	Username  string    `json:"username"`
-	Role      Role      `json:"role"`
-	Password  string    `json:"password,omitempty"`
-	Disabled  bool      `json:"disabled,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Username     string    `json:"username"`
+	Role         Role      `json:"role"`
+	PasswordHash string    `json:"password,omitempty"`
+	Disabled     bool      `json:"disabled,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // Account is the client-facing projection of a user without hash material.
@@ -53,7 +53,7 @@ type Account struct {
 
 func (u User) account() Account {
 	return Account{Username: u.Username, Role: u.Role, Disabled: u.Disabled,
-		CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, Password: u.Password != ""}
+		CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, Password: u.PasswordHash != ""}
 }
 
 // Store keeps local accounts in one JSON file. All methods are safe for
@@ -121,7 +121,7 @@ func decodeUsersFile(path string) (map[string]User, os.FileInfo, bool, error) {
 		if _, duplicate := users[user.Username]; duplicate {
 			return nil, nil, false, fmt.Errorf("user file contains duplicate account %q", user.Username)
 		}
-		if user.Password != "" && !VerifyPasswordFormat(user.Password) {
+		if user.PasswordHash != "" && !VerifyPasswordFormat(user.PasswordHash) {
 			return nil, nil, false, fmt.Errorf("user file contains an unreadable password hash")
 		}
 		users[user.Username] = user
@@ -227,10 +227,10 @@ func (s *Store) Authenticate(username, password string) (User, bool) {
 		user, ok = s.users[username]
 	}
 	s.mu.Unlock()
-	if err != nil || !ok || user.Disabled || user.Password == "" {
+	if err != nil || !ok || user.Disabled || user.PasswordHash == "" {
 		return User{}, false
 	}
-	if !VerifyPassword(user.Password, password) {
+	if !VerifyPassword(user.PasswordHash, password) {
 		return User{}, false
 	}
 	return user, true
@@ -245,6 +245,7 @@ func (s *Store) Create(username, password string, role Role) error {
 	if !role.Valid() {
 		return fmt.Errorf("role must be one of viewer, user, admin")
 	}
+	hash := ""
 	if password != "" {
 		if !ValidPassword(password) {
 			return fmt.Errorf("passwords are 8-512 characters without control characters")
@@ -253,7 +254,7 @@ func (s *Store) Create(username, password string, role Role) error {
 		if err != nil {
 			return err
 		}
-		password = encoded
+		hash = encoded
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -268,7 +269,7 @@ func (s *Store) Create(username, password string, role Role) error {
 			return fmt.Errorf("the user file holds at most %d accounts", maxUsers)
 		}
 		now := time.Now().UTC()
-		s.users[username] = User{Username: username, Role: role, Password: password, CreatedAt: now, UpdatedAt: now}
+		s.users[username] = User{Username: username, Role: role, PasswordHash: hash, CreatedAt: now, UpdatedAt: now}
 		return s.saveLocked()
 	})
 }
@@ -295,7 +296,7 @@ func (s *Store) SetPassword(username, password string) error {
 		if !ok {
 			return ErrUserNotFound
 		}
-		user.Password, user.UpdatedAt = encoded, time.Now().UTC()
+		user.PasswordHash, user.UpdatedAt = encoded, time.Now().UTC()
 		s.users[username] = user
 		return s.saveLocked()
 	})
@@ -401,7 +402,7 @@ func (s *Store) EnabledLogin() bool {
 		return false
 	}
 	for _, user := range s.users {
-		if !user.Disabled && user.Password != "" {
+		if !user.Disabled && user.PasswordHash != "" {
 			return true
 		}
 	}
