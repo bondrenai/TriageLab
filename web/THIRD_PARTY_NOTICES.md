@@ -1,9 +1,9 @@
 # Agentgateway CEL editor
 
 `src/lib/cel-monaco.ts` and `src/components/ticket-cel-monaco.tsx` adapt
-Agentgateway v1.7.0's `ui/src/celMonaco.ts` and
+Agentgateway v1.8.1's `ui/src/celMonaco.ts` and
 `ui/src/components/MiniMonacoEditor.tsx`, respectively:
-https://github.com/agentgateway/agentgateway/tree/v1.7.0/ui/src
+https://github.com/agentgateway/agentgateway/tree/v1.8.1/ui/src
 
 These files are licensed under Apache-2.0. The full license is distributed in
 `public/licenses/agentgateway.txt` and the built UI's `/licenses/agentgateway.txt`.

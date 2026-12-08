@@ -230,7 +230,7 @@ execution backend is introduced.
 
 ## CEL policy editor
 
-Raw policy fields lazy-load a local adaptation of Agentgateway v1.7.0's Monaco
+Raw policy fields lazy-load a local adaptation of Agentgateway v1.8.1's Monaco
 editor. The condition builder continues to work without loading Monaco.
 `web/src/lib/cel-monaco.ts` provides language support; `ticket-cel-schema.ts`
 mirrors the normalized ticket attributes in `internal/ticketflow/cel.go`.

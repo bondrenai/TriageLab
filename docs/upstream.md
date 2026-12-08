@@ -430,9 +430,9 @@ freshness check and durable launch reservation still govern dispatch.
 
 ## CEL editor source reuse
 
-The UI adapts Agentgateway **v1.7.0**
-[`celMonaco.ts`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/ui/src/celMonaco.ts)
-and [`MiniMonacoEditor.tsx`](https://github.com/agentgateway/agentgateway/blob/v1.7.0/ui/src/components/MiniMonacoEditor.tsx)
+The UI adapts Agentgateway **v1.8.1**
+[`celMonaco.ts`](https://github.com/agentgateway/agentgateway/blob/v1.8.1/ui/src/celMonaco.ts)
+and [`MiniMonacoEditor.tsx`](https://github.com/agentgateway/agentgateway/blob/v1.8.1/ui/src/components/MiniMonacoEditor.tsx)
 under Apache-2.0. The adapted files identify modifications and the built UI ships
 license texts. TriageLab replaces the gateway schema and extension functions with
 normalized ticket attributes and standard CEL suggestions. Validation uses the

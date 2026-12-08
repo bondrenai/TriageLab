@@ -120,7 +120,7 @@ edge. Expose its MCP and OAuth discovery endpoints; do not proxy the TriageLab
 browser API or kagent controller to the public listener.
 
 The repository's `deploy/agentgateway-mcp.example.yaml` targets agentgateway
-**v1.7.0**. It configures strict MCP OAuth authentication, validates the issuer
+**v1.8.1**. It configures strict MCP OAuth authentication, validates the issuer
 and audience, restricts tool access to an explicit subject, and replaces the
 external credential with `TRIAGELAB_MCP_TOKEN` for the loopback backend. Replace
 the example public URL, issuer, JWKS URL, and subject; adapt the provider section
