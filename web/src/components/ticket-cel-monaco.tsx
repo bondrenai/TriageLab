@@ -1,4 +1,4 @@
-// Adapted from agentgateway v1.7.0 ui/src/components/MiniMonacoEditor.tsx
+// Adapted from agentgateway v1.8.1 ui/src/components/MiniMonacoEditor.tsx
 // (Apache-2.0). Modified by TriageLab: local loading, ticket completions,
 // server markers, model disposal, accessibility, and workspace styling.
 // See web/THIRD_PARTY_NOTICES.md and public/licenses/agentgateway.txt.

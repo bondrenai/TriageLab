@@ -1,5 +1,52 @@
 # Executed verification
 
+## Agentgateway v1.8.1 references — December 8, 2026
+
+Moved the repository's agentgateway references from v1.7.0 to v1.8.1, the latest
+GA release; v1.8.0 and v1.8.1 were both published on December 1, 2026 and
+neither is a pre-release. Gateway and repository checks ran on `bondren-build`
+in isolated temporary directories. Nothing ran on the local machine, and no
+deployment was changed.
+
+- **Binary.** The release's `agentgateway-linux-amd64`, SHA-256
+  `69ed119d794b772eaeab84e7384043a8557c3b336c7a1988284ad682549132f2f42f8`,
+  matched the published `.sha256` asset and GitHub's asset digest. It reports
+  version 1.8.1 at git revision `b22a72a0`.
+- **Example.** `deploy/agentgateway-mcp.example.yaml` changed only in its
+  version comment. `agentgateway migrate` rewrote nothing, so it holds no
+  deprecated fields. `--validate-only` is not purely static: with the
+  placeholder issuer it fails on DNS for `identity.example.com`, and it fails on
+  the missing variable when `TRIAGELAB_MCP_TOKEN` is unset.
+- **End to end with a fixture identity provider.** A disposable Node harness
+  served a generated RSA key as the JWKS and a recording MCP backend on
+  loopback. The example ran with four endpoint substitutions (issuer, JWKS URL,
+  backend host, listener port) and passed 18 of 18 assertions. The v1.7.0 binary
+  recorded below passed the same 18 with identical responses:
+  - unauthenticated `/.well-known/oauth-protected-resource` returned the
+    configured resource, authorization server, scope, and header-only bearer
+    method;
+  - a missing credential and a wrong-audience, wrong-issuer, or expired token
+    each returned 401 without any backend request;
+  - the approved subject initialized, listed, and called the backend tool;
+  - the backend only ever received `Bearer $TRIAGELAB_MCP_TOKEN`, never the
+    caller's JWT;
+  - an unapproved subject received an empty tool list and refused calls, also
+    when reusing an approved subject's session.
+- **CEL editor source reuse.** Between v1.7.0 and v1.8.1, upstream's
+  `celMonaco.ts` only adds the gateway-specific `recurse()` extension and
+  `MiniMonacoEditor.tsx` only replaces its dark-mode check with a theme hook.
+  TriageLab replaces both areas, so the adapted files needed no change.
+  Upstream's `LICENSE` is byte-identical at both tags and there is still no root
+  NOTICE file.
+- **Repository checks.** `make check`, `make docs-check`, `make check-ui`,
+  `make build-ui`, and `make build-docs` passed in an isolated checkout of the
+  branch. The docs build reported only warnings unrelated to this change.
+
+Not verified: a real OAuth browser login, a public HTTPS edge, and the private
+`bondren-build` gateway, which remains on v1.7.0 as
+[build-vm-chat-mcp.md](build-vm-chat-mcp.md) records. The harness is not part
+of the repository.
+
 ## Live verification, steer/demo harness, and boundary hardening — November 16, 2026
 
 - **GitHub Actions `Live verification` (`gvisor`) and local cluster.** Workflow

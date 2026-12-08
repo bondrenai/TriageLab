@@ -1,4 +1,4 @@
-// Adapted from agentgateway v1.7.0 ui/src/celMonaco.ts (Apache-2.0).
+// Adapted from agentgateway v1.8.1 ui/src/celMonaco.ts (Apache-2.0).
 // Modified by TriageLab: ticket schema, per-model source, standard CEL functions,
 // comment highlighting, hover ranges, and completion filtering.
 // See web/THIRD_PARTY_NOTICES.md and public/licenses/agentgateway.txt.

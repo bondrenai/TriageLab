@@ -1,4 +1,4 @@
-# agentgateway v1.7.0. Replace issuer, JWKS, resource URL, and subject before use.
+# agentgateway v1.8.1. Replace issuer, JWKS, resource URL, and subject before use.
 # Terminate HTTPS at your existing edge and forward only the MCP/OAuth paths.
 # Run beside TriageLab (or beside an explicitly established loopback tunnel).
 config:
