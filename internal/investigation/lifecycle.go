@@ -47,6 +47,7 @@ var ErrRetentionUnsupported = errors.New("this kagent controller does not retain
 // case text, process output, or model replies. Reports are evidence views, not
 // authority for resource identity or continuation settings.
 type State struct {
+	RepositorySearch       bool     `json:"repository_search,omitempty"`
 	Version                int      `json:"version"`
 	Config                 Config   `json:"config"`
 	AdditionalTools        []string `json:"additional_tools,omitempty"`
@@ -734,6 +735,7 @@ func (i *Investigator) steerRound(parent context.Context, activeCtx *context.Con
 	}
 	message, err := json.Marshal(map[string]any{
 		"run_context": map[string]any{
+			"repository_search":          state.RepositorySearch,
 			"sandbox_id":                 state.SandboxID,
 			"workspace":                  "/data/workspace",
 			"additional_input_directory": workspace,
@@ -1024,7 +1026,7 @@ func (i *Investigator) Resume(parent context.Context, added casefile.Case, dir s
 		}
 	}
 	message, err := json.Marshal(map[string]any{
-		"run_context":                      map[string]any{"sandbox_id": state.SandboxID, "workspace": "/data/workspace", "additional_input_directory": workspace, "round": state.Round, "max_experiments": i.Config.MaxExperiments, "process_timeout_seconds": i.Config.ProcessTimeout},
+		"run_context":                      map[string]any{"sandbox_id": state.SandboxID, "repository_search": state.RepositorySearch, "workspace": "/data/workspace", "additional_input_directory": workspace, "round": state.Round, "max_experiments": i.Config.MaxExperiments, "process_timeout_seconds": i.Config.ProcessTimeout},
 		"untrusted_additional_information": added,
 	})
 	if err != nil {

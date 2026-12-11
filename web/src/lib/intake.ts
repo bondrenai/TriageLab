@@ -1,4 +1,5 @@
 import type { RunSummary } from "./types/investigation";
+import type { RepositorySelection } from "./types/repository";
 
 const IGNORED_DIRECTORY_SEGMENTS = new Set([
   ".git",
@@ -15,6 +16,30 @@ const IGNORED_DIRECTORY_SEGMENTS = new Set([
 export interface UploadEntry {
   file: File;
   path: string;
+}
+
+export interface NewRunInput {
+  description: string;
+  files: (File | UploadEntry)[];
+  agent?: string;
+  sandbox?: string;
+  namespace?: string;
+  repositories?: RepositorySelection[];
+}
+
+export function newRunRequest(input: NewRunInput) {
+  const body = new FormData();
+  body.append("description", input.description);
+  if (input.repositories !== undefined) body.append("repositories", JSON.stringify(input.repositories));
+  for (const item of input.files) {
+    if ("file" in item) body.append("files", item.file, item.path);
+    else body.append("files", item, item.webkitRelativePath || item.name);
+  }
+  const headers: Record<string, string> = {};
+  if (input.agent) headers["X-TriageLab-Agent"] = input.agent;
+  if (input.sandbox && !input.repositories?.length) headers["X-TriageLab-Sandbox"] = input.sandbox;
+  if (input.namespace) headers["X-TriageLab-Namespace"] = input.namespace;
+  return { method: "POST", body, headers };
 }
 
 export interface SelectedUploadCandidate {

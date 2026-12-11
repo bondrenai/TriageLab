@@ -18,7 +18,7 @@ shape, update all of these files.
 For the configured `bondren-build` workspace with results chat and agentgateway,
 see [build VM access and operations](build-vm-chat-mcp.md).
 
-Use Node.js 24 and Go 1.27.4. Install dependencies and build on the VM:
+Use Node.js 24 and Go 1.27.5. Install dependencies and build on the VM:
 
 ```sh
 make install-ui

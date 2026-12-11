@@ -1,5 +1,20 @@
 # Executed verification
 
+## Built-in repository search with GPT-6.2 Sol
+
+Three model-backed investigations ran on the build VM using a disposable
+kagent deployment and gVisor. Each reproduced the timeout symptom and cleaned
+up its sandbox and session.
+
+| Run | Inputs | Observed result |
+| --- | --- | --- |
+| `8fac816f-024d-4917-b821-a57d9a2c0474` | Two selected repositories | Hybrid search covered 75 lexical chunks and 44 semantic chunks. A separate process reproduced the 5 ms timeout against a 120 ms delay, and an override succeeded. |
+| `5e165467-75b9-41e8-a7c0-fae39d578596` | Explicit release tag | The tag resolved to `a67a9567d223c4461ac1f09dbcad62764bcbd48c` and two files were staged. |
+| `c6daeb2c-4568-4a6a-9f5a-144ecf4a34ce` | Two local attachments, empty repository selection | The run used the ordinary Python sandbox template. |
+
+These runs covered public repositories. Private GitHub credentials and microVM
+isolation were outside this verification.
+
 ## Agentgateway v1.8.1 references — December 8, 2026
 
 Moved the repository's agentgateway references from v1.7.0 to v1.8.1, the latest

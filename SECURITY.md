@@ -28,6 +28,12 @@ they are not precise server-side command or tool-call quotas. A process may exce
 client limit by polling and request latency. Use upstream resource limits and TTL as
 the backstop if the CLI crashes, loses connectivity, or is killed without cleanup.
 
+## Built-in repository search
+
+The workspace fetches only registered GitHub.com repositories selected for a manual run. It resolves the requested ref to a commit and screens a bounded archive in memory. The GitHub credential stays on the host. The archive download uses a separate, credential-free request to the GitHub codeload host. Scope private tokens to the approved repositories with read access to contents. The workspace registry lives in the private `.repos` directory beside the reports.
+
+Source and operator-supplied repository roles are untrusted. Embeddings are computed offline inside the sandbox. Source read by the investigator goes to its configured model provider and may remain in the upstream session. Sandbox files and vector caches share the guest's trust boundary with reproduction processes. The report's tree digest records intake provenance. Direct file-read responses in repository-enabled runs are summarized, while process output, commands and model analysis can still quote code. Secret detection and redaction are best effort.
+
 ## Identity and credentials
 
 Optional results chat uses a separately configured, tool-free completion client.

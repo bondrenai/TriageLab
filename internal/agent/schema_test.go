@@ -53,7 +53,7 @@ func TestManagedAgentSchemasMeetPinnedStrictOutputContract(t *testing.T) {
 	}
 	t.Run("embedded report contract", func(t *testing.T) { checkStrictSchema(t, Schema()) })
 	for name, render := range map[string]func() ([]byte, error){
-		"default manifest": func() ([]byte, error) { return Manifest("") },
+		"default manifest": func() ([]byte, error) { return Manifest("", "") },
 		"custom managed agent": func() ([]byte, error) {
 			return RenderDefinition("kagent", Definition{Name: "custom", ModelRef: "triagelab-model"})
 		},

@@ -5,8 +5,8 @@ and reproducible. Read [the architecture](docs/architecture.md),
 [the upstream compatibility notes](docs/upstream.md), and
 [the security model](SECURITY.md) before changing agent or sandbox behavior.
 
-Use the pinned Go 1.27.4 toolchain. Python 3 is needed only to execute the included
-fixture outside its sandbox in the fixture unit test. In a checkout:
+Use the pinned Go 1.27.5 toolchain. The fixture and repository search unit tests
+also require Python 3. In a checkout:
 
 ```sh
 make fmt

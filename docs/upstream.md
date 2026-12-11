@@ -24,7 +24,7 @@ Do not use a live `main` branch as a dependency.
 | Sandbox guest image | `sandbox-guest:1.0.0` | `sha256:354825706868fc4d39300fe7795f4fa04d1eb53c3c93fb5b65b5da76f8222db7` |
 | Fixture tools image | `python:3.12-slim-bookworm` | `sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df` |
 | Development Kubernetes | `kindest/node:v1.35.0` | kagent 1.0.0's development configuration |
-| TriageLab Go toolchain | `go1.27.4` | latest security release; `net/http` GO-2026-6859 fixed. Re-verify the release SHA-256 on the next VM install |
+| TriageLab Go toolchain | `go1.27.5` | [December 2026 security fixes](https://go.dev/doc/devel/release#go1.27.5) for JSON, MIME and HTTP. Re-verify the release SHA-256 on the next VM install |
 | OpenTelemetry Go SDK | `v1.47.0` line | `otel`/`sdk`/`sdk/metric` `v1.47.0`, `sdk/log` `v1.47.0`, OTLP/HTTP exporters `v1.47.0`/`v0.23.0`, `contrib/bridges/otelslog` `v0.21.0`, vendored in `vendor/` |
 | OAuth client-credentials library | `zitadel/oidc v3.52.0` | `go-jose` v4.1.9 line, vendored in `vendor/`; only `pkg/op`'s token and revocation endpoints |
 
@@ -181,7 +181,7 @@ Authoritative references:
   in Go ADK 1.0.0. Keep it disabled. The trusted sandbox server uses its own
   `tokenPassthrough: true` binding and kagent re-verifies the Kubernetes
   service-account token to recover the caller identity.
-- The installed `triagelab-model` uses OpenAI's `gpt-6.1-sol` with
+- The installed `triagelab-model` uses OpenAI's `gpt-6.2-sol` with
   `spec.openAI.apiFormat: responses`. Reviewed 2026-11-09: OpenAI's GPT-6
   models require the [Responses API for tool calling](https://developers.openai.com/api/docs/models/gpt-6.1-sol),
   kagent's default is `chatCompletions`, and `gpt-4.1` is
@@ -322,7 +322,7 @@ Constraints that affect TriageLab:
   identifiers (run IDs). Case descriptions, attachments, model prompts, tool
   outputs, credentials, and account names are never instrumented; phase log
   messages pass through the report redactor first.
-- The pinned line requires Go >= 1.26.0; the toolchain pin is `go1.27.4`.
+- The pinned line requires Go >= 1.26.0; the toolchain pin is `go1.27.5`.
   The logs SDK stable (`sdk/log v1.47.0`) line exists only from v1.47 onward.
 - Verified by unit tests against an in-process OTLP/HTTP collector decoding
   the exported protobuf for all three signals (see
@@ -437,3 +437,12 @@ under Apache-2.0. The adapted files identify modifications and the built UI ship
 license texts. TriageLab replaces the gateway schema and extension functions with
 normalized ticket attributes and standard CEL suggestions. Validation uses the
 existing TriageLab server compiler. See [editor details](ui.md#cel-policy-editor).
+
+
+## GitHub source snapshots and local code embeddings
+
+Repository intake uses the same GitHub.com REST version as the issue connector. It lists repository tags, resolves a ref using the commit SHA media type, and follows the tarball redirect to the pinned codeload host. The search image pins Jina's code encoder and tokenizer at build time and executes ONNX inference locally. The deployment digest selects the helper, runtime and weights together.
+
+- [GitHub repository contents and archive endpoints](https://docs.github.com/en/rest/repos/contents?apiVersion=2026-03-10#download-a-repository-archive-tar)
+- [GitHub commit endpoint and SHA media type](https://docs.github.com/en/rest/commits/commits?apiVersion=2026-03-10#get-a-commit)
+- [Pinned code embedding model](https://huggingface.co/jinaai/jina-embeddings-v2-base-code/tree/516f4baf13dec4ddddda8631e019b5737c8bc250)

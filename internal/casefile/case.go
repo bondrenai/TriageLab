@@ -40,12 +40,26 @@ type Attachment struct {
 }
 
 type Case struct {
-	ID          string         `json:"id"`
-	Description string         `json:"description"`
-	Source      map[string]any `json:"source"`
-	Environment map[string]any `json:"environment"`
-	Attachments []Attachment   `json:"attachments"`
-	Evidence    []string       `json:"evidence"`
+	ID           string         `json:"id"`
+	Description  string         `json:"description"`
+	Source       map[string]any `json:"source"`
+	Environment  map[string]any `json:"environment"`
+	Attachments  []Attachment   `json:"attachments"`
+	Evidence     []string       `json:"evidence"`
+	Repositories []Repository   `json:"repositories,omitempty"`
+}
+
+// Repository identifies the selected snapshot. A queued case has the requested
+// ref and role; the investigator records the resolved commit before staging.
+type Repository struct {
+	Repository    string `json:"repository"`
+	Ref           string `json:"ref,omitempty"`
+	Role          string `json:"role,omitempty"`
+	Commit        string `json:"commit,omitempty"`
+	WorkspacePath string `json:"workspace_path,omitempty"`
+	TreeSHA256    string `json:"tree_sha256,omitempty"`
+	FileCount     int    `json:"file_count"`
+	Skipped       int    `json:"skipped"`
 }
 
 // Connector is deliberately read-only; register future connectors explicitly.

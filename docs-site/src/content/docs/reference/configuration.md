@@ -13,6 +13,7 @@ One JSON object, decoded with unknown fields rejected. Omitted fields take the d
 | `namespace` | string | kagent | Kubernetes namespace of the kagent installation. |
 | `agent` | string | triagelab-investigator | kagent agent invoked as the investigator. |
 | `template` | string | triagelab-python | Standalone sandbox template used for the run's sandbox. |
+| `repository_template` | string | (none) | Optional search-capable sandbox template for runs with explicitly selected GitHub repositories. Empty disables repository selection. |
 | `user_id` | string | triagelab@localhost | kagent user identity that owns sessions and sandboxes. |
 | `token_env` | string | TRIAGELAB_TOKEN | Environment variable holding the kagent invocation token; the token itself never goes in the file. Optional when token_file is set. |
 | `token_file` | string | (none) | Optional file path holding the kagent invocation token, read before each request (for example from a Kubernetes projected ServiceAccount token volume). Takes precedence over token_env when set. |

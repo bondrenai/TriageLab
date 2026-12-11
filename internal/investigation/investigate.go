@@ -18,6 +18,7 @@ import (
 
 	"github.com/bondrenai/TriageLab/internal/agent"
 	"github.com/bondrenai/TriageLab/internal/casefile"
+	"github.com/bondrenai/TriageLab/internal/coderepo"
 	"github.com/bondrenai/TriageLab/internal/kagent"
 	"github.com/bondrenai/TriageLab/internal/report"
 	"github.com/bondrenai/TriageLab/internal/telemetry"
@@ -37,8 +38,9 @@ type Backend interface {
 }
 
 type Investigator struct {
-	Client Backend
-	Config Config
+	RepositoryPlan *RepositoryPlan
+	Client         Backend
+	Config         Config
 	// Progress receives TriageLab-authored phase messages for the CLI or UI.
 	Progress func(string)
 	// Wake optionally interrupts a poll sleep when pause or steer is requested.
@@ -233,7 +235,7 @@ func (i *Investigator) Run(parent context.Context, c casefile.Case, dir string) 
 	if err != nil {
 		return nil, fmt.Errorf("determine sandbox retention support: %w", err)
 	}
-	state := State{Version: 1, Config: i.Config, AdditionalTools: append([]string(nil), i.AdditionalTools...), Trigger: i.Trigger, Actor: i.Actor, RunID: c.ID, Round: 1, Phase: "creating", Retention: retention}
+	state := State{Version: 1, RepositorySearch: i.RepositoryPlan != nil, Config: i.Config, AdditionalTools: append([]string(nil), i.AdditionalTools...), Trigger: i.Trigger, Actor: i.Actor, RunID: c.ID, Round: 1, Phase: "creating", Retention: retention}
 	if err := saveState(dir, &state); err != nil {
 		return nil, err
 	}
@@ -325,6 +327,22 @@ func (i *Investigator) Run(parent context.Context, c casefile.Case, dir string) 
 		runSpan.End()
 		loadInstruments().runEnded(status, outcome, trigger, time.Since(runStart).Seconds(), len(result.Experiments))
 	}()
+	var snapshots []coderepo.Snapshot
+	if i.RepositoryPlan != nil {
+		i.progress(ctx, "Preparing selected GitHub repositories")
+		snapshots, err = i.fetchRepositories(ctx, c.Repositories)
+		if err != nil {
+			return result, err
+		}
+		c.Repositories = make([]casefile.Repository, 0, len(snapshots))
+		for _, snapshot := range snapshots {
+			c.Repositories = append(c.Repositories, snapshot.Metadata)
+		}
+		result.Case = c
+		if err := i.persist(dir, result); err != nil {
+			return result, err
+		}
+	}
 	i.progress(ctx, "Creating an isolated sandbox")
 	sandboxCtx, sandboxSpan := tracer().Start(ctx, "investigation.sandbox.create")
 	sandboxAttempts := 0
@@ -380,25 +398,32 @@ func (i *Investigator) Run(parent context.Context, c casefile.Case, dir string) 
 	}
 	sandboxSpan.End()
 	sid := str(sandbox["id"])
-	i.progress(ctx, fmt.Sprintf("Uploading %d files", len(c.Attachments)))
+	fileCount := len(c.Attachments)
+	for _, snapshot := range snapshots {
+		fileCount += len(snapshot.Files)
+	}
+	i.progress(ctx, fmt.Sprintf("Uploading %d files", fileCount))
 	uploadCtx, uploadSpan := tracer().Start(ctx, "investigation.inputs.upload")
 	defer uploadSpan.End()
 	uploadedBytes := 0
 	for _, attachment := range c.Attachments {
 		uploadedBytes += len(attachment.Content)
-		uploaded, err := i.call(uploadCtx, "write_sandbox_file", map[string]any{"sandbox_id": sid, "path": path.Join("/data/workspace", attachment.Path), "data_base64": base64.StdEncoding.EncodeToString(attachment.Content), "mode": 384})
-		if err != nil {
-			return result, fmt.Errorf("upload file: %w", err)
-		}
-		n, ok := integer(uploaded["bytes_written"])
-		if !ok || n != len(attachment.Content) {
-			return result, fmt.Errorf("incomplete sandbox file upload")
+		if err := i.uploadFile(uploadCtx, sid, path.Join("/data/workspace", attachment.Path), attachment.Content, 0600); err != nil {
+			return result, err
 		}
 	}
-	uploadSpan.SetAttributes(attribute.Int("files", len(c.Attachments)), attribute.Int("bytes", uploadedBytes))
+	if err := i.stageRepositories(uploadCtx, sid, snapshots); err != nil {
+		return result, fmt.Errorf("stage repository snapshot: %w", err)
+	}
+	for _, snapshot := range snapshots {
+		for _, file := range snapshot.Files {
+			uploadedBytes += len(file.Content)
+		}
+	}
+	uploadSpan.SetAttributes(attribute.Int("files", fileCount), attribute.Int("bytes", uploadedBytes))
 	uploadSpan.End()
 	message, err := json.Marshal(map[string]any{
-		"run_context":    map[string]any{"sandbox_id": sid, "workspace": "/data/workspace", "reserved_continuation_input_directory": "/data/workspace/rounds", "max_experiments": i.Config.MaxExperiments, "process_timeout_seconds": i.Config.ProcessTimeout},
+		"run_context":    map[string]any{"sandbox_id": sid, "workspace": "/data/workspace", "reserved_continuation_input_directory": "/data/workspace/rounds", "repository_search": state.RepositorySearch, "max_experiments": i.Config.MaxExperiments, "process_timeout_seconds": i.Config.ProcessTimeout},
 		"untrusted_case": c,
 	})
 	if err != nil {
@@ -583,6 +608,9 @@ func (i *Investigator) collectEvidence(ctx context.Context, r *Report, observed 
 	seenCalls := make(map[string]bool, len(r.ToolCalls))
 	for _, call := range r.ToolCalls {
 		seenCalls[call.ID] = true
+	}
+	if len(r.Case.Repositories) > 0 {
+		summarizeFileReads(calls)
 	}
 	r.ToolCalls = calls
 	starts, err := kagent.ProcessStarts(calls, sid)

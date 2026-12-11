@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Add per-run GitHub repository selection and offline hybrid search for manual investigations.
+- [ ] Evaluate symptom-to-code retrieval and the remaining reproduction budget on resolved cases in the live sandbox.
+
 - [x] Add opt-in GitOps reconciliation for namespaced ticket connections and
       procedures, with Secret references, UI ownership protection, and retained
       case state on deletion. See the [GitOps guide](docs-site/src/content/docs/guides/gitops.md).

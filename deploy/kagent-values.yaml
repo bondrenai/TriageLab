@@ -62,7 +62,7 @@ providers:
   default: openAI
   openAI:
     provider: OpenAI
-    # Helm default only; TriageLab uses its own triagelab-model (gpt-6.1-sol).
+    # Helm default only; TriageLab uses its own triagelab-model (gpt-6.2-sol).
     model: gpt-6-luna
     apiKeySecretRef: kagent-openai
     apiKeySecretKey: OPENAI_API_KEY

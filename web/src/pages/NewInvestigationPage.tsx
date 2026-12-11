@@ -1,10 +1,13 @@
-import { useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { File, FlaskConical, FolderOpen, Paperclip, X } from "lucide-react";
 import { Button, ButtonLink, ErrorPlate, Loading, PageTitle, Panel, Textarea } from "../components/ui";
 import { useDeploymentStatus } from "../hooks/use-agents";
 import { useCreateRun, useRuns, useSettings } from "../hooks/use-investigations";
 import { useSession } from "../hooks/use-auth";
+import { useRepositories } from "../hooks/use-repositories";
+import { RepositoryPicker } from "../components/repository-picker";
+import type { RepositorySelection } from "../lib/types/repository";
 import { roleAtLeast } from "../lib/auth";
 import { prepareFolderSelection, type UploadEntry } from "../lib/intake";
 import { fileSize } from "../lib/investigations";
@@ -17,11 +20,26 @@ export function NewInvestigationPage() {
       <Panel title="Read-only access"><div className="panel-body"><p>Your account can review reports and cases but not launch investigations. Ask an administrator for the user role.</p></div></Panel>
     </>;
   }
-  return <NewInvestigationForm />;
+  return <NewInvestigationForm isAdmin={roleAtLeast(session.data?.role, "admin")} />;
 }
 
-function NewInvestigationForm() {
+function NewInvestigationForm({ isAdmin }: { isAdmin: boolean }) {
   const settings = useSettings();
+  const repositoryTemplate = settings.data?.repository_template;
+  const registry = useRepositories(Boolean(repositoryTemplate));
+  const [repositorySelection, setRepositorySelection] = useState<RepositorySelection[] | null>(null);
+  const [skipRepositories, setSkipRepositories] = useState(false);
+  // Apply the first registry defaults once. An explicit opt-out survives refetches.
+  useEffect(() => {
+    if (registry.data && repositoryTemplate) {
+      const defaults = (registry.data.repositories ?? []).filter(repo => repo.default_enabled);
+      setRepositorySelection(current => current ?? defaults.map(repo => ({ id: repo.id, ref: "", role: repo.default_role ?? "" })));
+    }
+  }, [registry.data, repositoryTemplate]);
+  const repositories = repositoryTemplate && !skipRepositories ? repositorySelection ?? [] : [];
+  const useRepositorySandbox = repositories.length > 0;
+  const repositorySelectionInvalid = Boolean(repositoryTemplate && !skipRepositories && repositorySelection === null && !registry.isError)
+    || repositories.length > 8 || repositories.some(item => !registry.data?.repositories.some(repo => repo.id === item.id));
   const savedAgentsEnabled = settings.data?.resource_writes === true;
   const deployments = useDeploymentStatus("agents", savedAgentsEnabled);
   const sandboxDeployments = useDeploymentStatus("sandboxes", savedAgentsEnabled);
@@ -62,7 +80,7 @@ function NewInvestigationForm() {
       sandboxOptions.set(item.name, item.state);
     }
   }
-  const selectedSandboxUnavailable = sandbox !== "" && sandbox !== defaultSandbox && sandboxOptions.get(sandbox) !== "ready";
+  const selectedSandboxUnavailable = !useRepositorySandbox && sandbox !== "" && sandbox !== defaultSandbox && sandboxOptions.get(sandbox) !== "ready";
   const runNamespaces = settings.data?.run_namespaces ?? [];
   const selectedNamespaceUnavailable = namespace !== "" && !runNamespaces.includes(namespace);
   const selectedAgent = agent === "" ? undefined : deployments.data?.resources.find(item => item.name === agent);
@@ -106,7 +124,7 @@ function NewInvestigationForm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (selectedUnavailable || selectedSandboxUnavailable || selectedNamespaceUnavailable || blockedByBusy) return;
+    if (selectedUnavailable || selectedSandboxUnavailable || selectedNamespaceUnavailable || repositorySelectionInvalid || blockedByBusy) return;
     if (!description.trim()) { setDescriptionError("Describe the issue before starting an investigation."); document.getElementById("description")?.focus(); return; }
     if (settings.data && new TextEncoder().encode(description.trim()).length > settings.data.max_description_bytes) {
       setDescriptionError(`Keep the description under ${fileSize(settings.data.max_description_bytes)}.`);
@@ -115,7 +133,8 @@ function NewInvestigationForm() {
     }
     setDescriptionError("");
     try {
-      const run = await create.mutateAsync({ description: description.trim(), files, agent, sandbox: sandbox || undefined, namespace: namespace || undefined });
+      const run = await create.mutateAsync({ description: description.trim(), files, agent, repositories,
+        sandbox: sandbox || undefined, namespace: namespace || undefined });
       navigate(`/runs/${run.id}`);
     } catch { /* The mutation error is rendered beside the form. */ }
   }
@@ -123,7 +142,7 @@ function NewInvestigationForm() {
   const submitLabel = create.isPending ? (canQueue ? "Queueing…" : "Starting…") : (canQueue ? "Queue investigation" : "Start investigation");
 
   return <>
-    <PageTitle title="New investigation" back="Investigations" description="Give the investigator a clear starting point." action={<Button form="new-investigation" type="submit" variant="primary" disabled={!settings.data || create.isPending || blockedByBusy || selectedUnavailable || selectedSandboxUnavailable || selectedNamespaceUnavailable} title={blockedByBusy ? (maxQueuedRuns > 0 ? "The investigation queue is full" : "An investigation is already running") : undefined}><FlaskConical size={16} aria-hidden="true" />{submitLabel}</Button>} />
+    <PageTitle title="New investigation" back="Investigations" description="Give the investigator a clear starting point." action={<Button form="new-investigation" type="submit" variant="primary" disabled={!settings.data || create.isPending || blockedByBusy || selectedUnavailable || selectedSandboxUnavailable || selectedNamespaceUnavailable || repositorySelectionInvalid} title={blockedByBusy ? (maxQueuedRuns > 0 ? "The investigation queue is full" : "An investigation is already running") : undefined}><FlaskConical size={16} aria-hidden="true" />{submitLabel}</Button>} />
     {settings.isPending ? <Loading label="Loading investigation limits…" /> : settings.isError ? <ErrorPlate title="The workspace is unavailable" error={settings.error} action={<Button onClick={() => void settings.refetch()}>Try again</Button>} /> : <div className="intake-layout">
       <form id="new-investigation" onSubmit={submit} className="section-stack">
         {busy && <div className="notice">
@@ -146,7 +165,7 @@ function NewInvestigationForm() {
           </> : <p>Using <code>{settings.data.agent}</code>. <Link className="ticket-source" to="/agents">Define an agent</Link></p>}
           {savedAgentsEnabled && deployments.isPending && <p className="field-help below-field" role="status">Looking for saved agents…</p>}
           {savedAgentsEnabled && deployments.isError && <p className="field-help below-field" role="status">Could not refresh saved agents.</p>}
-          {savedAgentsEnabled ? <>
+          {useRepositorySandbox ? <p className="field-help below-field">Repository search uses the <code>{repositoryTemplate}</code> sandbox.</p> : savedAgentsEnabled ? <>
             <label className="field-label" htmlFor="run-sandbox">Sandbox</label>
             <select id="run-sandbox" className="field mono" value={sandbox} onChange={event => setSandbox(event.target.value)} disabled={create.isPending}>
               <option value="">{defaultSandbox} (workspace default)</option>
@@ -178,6 +197,9 @@ function NewInvestigationForm() {
           </>}
         </div></Panel>
         <Panel title="Describe the issue"><div className="panel-body"><label className="field-label" htmlFor="description">What happened?</label><p className="field-help" id="description-help">Include what you expected, what actually happened, and how to trigger the problem.</p><Textarea id="description" value={description} onChange={event => { setDescription(event.target.value); setDescriptionError(""); }} aria-describedby={`description-help${descriptionError ? " description-error" : ""}`} aria-invalid={Boolean(descriptionError)} placeholder="Our client times out after a configuration change. We expected a five-second timeout, but every request fails…" rows={9} maxLength={65536} disabled={create.isPending} />{descriptionError && <p className="field-error" id="description-error">{descriptionError}</p>}<p className="field-help below-field">Include commands as context. They will only be executed inside the investigation sandbox.</p></div></Panel>
+        <RepositoryPicker template={repositoryTemplate} repositories={registry.data?.repositories ?? []}
+          selection={repositories} loading={registry.isPending} error={registry.error} retry={() => void registry.refetch()}
+          skipped={skipRepositories} onSkip={setSkipRepositories} isAdmin={isAdmin} disabled={create.isPending} onChange={setRepositorySelection} />
         <Panel title="Supporting files" aside={<span className="quiet text-meta">Optional</span>}><div
           className={dragging ? "panel-body file-dropzone dragging" : "panel-body file-dropzone"}
           onDragOver={event => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); if (!create.isPending) setDragging(true); } }}
