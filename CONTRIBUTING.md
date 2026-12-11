@@ -5,7 +5,7 @@ and reproducible. Read [the architecture](docs/architecture.md),
 [the upstream compatibility notes](docs/upstream.md), and
 [the security model](SECURITY.md) before changing agent or sandbox behavior.
 
-Use the pinned Go 1.27.4 toolchain. The fixture and repository search unit tests
+Use the pinned Go 1.27.5 toolchain. The fixture and repository search unit tests
 also require Python 3. In a checkout:
 
 ```sh

@@ -22,7 +22,7 @@ unchanged (loopback listener, `kubectl port-forward` only).
 
 - Linux with Docker or a compatible kind provider. Docker is used to host kind;
   its socket is never mounted into an investigator or reproduction sandbox.
-- Go 1.27.4, Git, `kubectl`, Helm 3, and kind 0.33.0. The included Python fixture
+- Go 1.27.5, Git, `kubectl`, Helm 3, and kind 0.33.0. The included Python fixture
   runs inside the reproduction sandbox, not on the development host.
 - A C compiler (`gcc` or `clang`) for `make race`, which runs the tests with
   the race detector and needs cgo; the released binary is built without it.
