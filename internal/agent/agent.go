@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 )
 
@@ -41,8 +42,8 @@ func Schema() map[string]any {
 var digestImage = regexp.MustCompile(`^[^\s@]+@sha256:[a-f0-9]{64}$`)
 
 // Manifest renders reviewed v1alpha3 objects. It has no cluster side effects.
-func Manifest(image string) ([]byte, error) {
-	if image != "" && !digestImage.MatchString(image) {
+func Manifest(image, searchImage string) ([]byte, error) {
+	if image != "" && !digestImage.MatchString(image) || searchImage != "" && !digestImage.MatchString(searchImage) {
 		return nil, fmt.Errorf("workload image must be pinned by SHA-256 digest")
 	}
 	data, _ := assets.ReadFile("resources.json")
@@ -61,6 +62,16 @@ func Manifest(image string) ([]byte, error) {
 		case "SandboxTemplate":
 			if image != "" {
 				spec["workload"].(map[string]any)["image"] = image
+			}
+			if searchImage != "" {
+				search := maps.Clone(item)
+				meta := maps.Clone(item["metadata"].(map[string]any))
+				meta["name"] = "triagelab-code-search"
+				search["metadata"] = meta
+				searchSpec := maps.Clone(spec)
+				searchSpec["workload"] = map[string]string{"image": searchImage}
+				search["spec"] = searchSpec
+				value["items"] = append(value["items"].([]any), search)
 			}
 		}
 	}

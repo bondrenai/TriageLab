@@ -17,7 +17,7 @@ GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.9.0
 DIST ?= dist
 DIST_TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 
-.PHONY: build fmt check test race lint vulncheck dist test-integration test-pause-integration test-sandbox-integration test-demo-integration test-steer-integration demo manifest install-ui dev-ui build-ui check-ui install-docs dev-docs build-docs docs-generate docs-check chart-lint
+.PHONY: build fmt check test race lint vulncheck dist test-integration test-pause-integration test-sandbox-integration test-demo-integration test-steer-integration demo manifest install-ui dev-ui build-ui check-ui install-docs dev-docs build-docs docs-generate docs-check chart-lint check-search-image
 build:
 	$(GO) build -ldflags "$(LDFLAGS)" -o bin/triagelab ./cmd/triagelab
 dist:
@@ -52,8 +52,16 @@ fmt:
 	gofmt -w cmd internal
 check:
 	@test -z "$$(gofmt -l cmd internal)" || (gofmt -l cmd internal; exit 1)
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deploy/code-search -p 'test_*.py'
 	$(GO) vet ./...
 	$(GO) test ./...
+
+# Runs the semantic retrieval regression with the actual bundled weights.
+check-search-image:
+	docker build --tag triagelab-code-search:check deploy/code-search
+	docker run --rm --network none --cpus 2 --memory 1g \
+		--mount "type=bind,src=$(CURDIR)/deploy/code-search,dst=/tests,readonly" \
+		triagelab-code-search:check python3 -B -m unittest discover -s /tests -p 'test_*.py'
 test:
 	$(GO) test ./...
 # Separate from check: the race detector slows the password-hashing sign-in

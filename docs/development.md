@@ -30,7 +30,7 @@ unchanged (loopback listener, `kubectl port-forward` only).
   script installs the released controller; the reviewed fork for durable
   pause/resume is built from source only when selected.
 - A provider account/key for the real agent. The example uses the upstream
-  `gpt-6.1-sol` model through the Responses API, with bounded investigation limits. Model calls incur provider charges.
+  `gpt-6.2-sol` model through the Responses API, with bounded investigation limits. Model calls incur provider charges.
 - Enough free disk for Kubernetes and Substrate images/snapshots (30 GiB free
   is a useful starting allowance).
 
@@ -161,6 +161,8 @@ tag-only images. Additional sandbox templates — including
 `SandboxTemplate.spec.egressPolicyRefs` — are a separate, explicit operator
 decision, made either by manifest or through the workspace's Sandboxes and
 Egress editors. No destination is inferred from issue content.
+
+For manual runs with GitHub code access, build `deploy/code-search` and render a separate sandbox template with `triagelab manifest --repository-image IMAGE@sha256:DIGEST`. Run `make check-search-image` for the network-disabled, model-backed retrieval test. Run `TRIAGELAB_GITHUB_INTEGRATION=1 go test ./internal/coderepo -run TestPublicGitHubRepositoryIntegration -count=1` to check read-only anonymous intake against the public fixture. See the [repository search setup](../docs-site/src/content/docs/guides/repository-search.md).
 
 ## Run the genuine demonstration
 

@@ -6,6 +6,8 @@ export const queryKeys = {
   apiClients: ["api-clients"] as const,
   tickets: ["tickets"] as const,
   connections: ["connections"] as const,
+  repositories: ["repositories"] as const,
+  repositoryRefs: (id: string) => ["repositories", id, "refs"] as const,
   settings: ["settings"] as const,
   runs: ["runs"] as const,
   run: (id: string) => ["runs", id] as const,

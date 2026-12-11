@@ -3,6 +3,7 @@ import type { TicketSource } from "./ticket";
 export interface Settings {
   agent: string;
   sandbox_template?: string;
+  repository_template?: string;
   namespace: string;
   run_namespaces?: string[];
   manual_agents: string[];
@@ -121,6 +122,14 @@ export interface InvestigationReport {
   case: {
     description: string;
     attachments?: { path: string; size_bytes: number; sha256: string }[];
+    repositories?: {
+      repository: string;
+      ref?: string;
+      commit?: string;
+      role?: string;
+      file_count?: number;
+      skipped?: number;
+    }[];
     environment?: { repository_name?: string };
   };
   continuation?: InvestigationReport["case"];

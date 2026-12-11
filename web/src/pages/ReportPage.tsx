@@ -49,6 +49,7 @@ function Report({ report: latest, example }: { report: InvestigationReport; exam
   const liveWatch = active && !historical;
   const [now, setNow] = useState(() => Date.now());
   const attachments = report.case?.attachments ?? [];
+  const repositories = report.case?.repositories ?? [];
   const additionalFiles = report.continuation?.attachments ?? [];
   const cleanupDone = latest.cleanup?.sandbox_deleted === true && latest.cleanup?.session_deleted === true;
   const retained = hasRetainedWorkspace(latest);
@@ -255,6 +256,17 @@ function Report({ report: latest, example }: { report: InvestigationReport; exam
         </div></Panel>
         {!unstarted && originalIssuePanel}
         {report.continuation && <Panel title={`Round ${round} input`}><div className="panel-body"><MarkdownBlocks className="original-issue" tabIndex={0} role="region" aria-label={`Additional information for round ${round}`} text={report.continuation.description} />{additionalFiles.length > 0 && <ul className="attachment-list">{additionalFiles.map(file => <li key={file.path}><File size={15} aria-hidden="true" /><div><span>{file.path}</span><span className="annotation quiet">{fileSize(file.size_bytes)}</span></div></li>)}</ul>}</div></Panel>}
+        {repositories.length > 0 && <Panel title="Repositories" aside={<span className="annotation quiet">{repositories.length}</span>}>
+          <div className="panel-body"><ul className="agent-deployments">{repositories.map(repo => <li key={repo.repository}>
+            <strong className="mono">{repo.repository}</strong>
+            <p>{repo.ref || "Default branch"}</p>
+            {repo.commit ? <code>{repo.commit}</code> : <p className="field-help">Commit unavailable</p>}
+            {repo.role && <p>{repo.role}</p>}
+            {repo.commit && repo.file_count !== undefined && <p className="field-help">
+              {repo.file_count} staged files{repo.skipped ? ` · ${repo.skipped} skipped` : ""}
+            </p>}
+          </li>)}</ul></div>
+        </Panel>}
         <Panel title="Case files" aside={<span className="annotation quiet">{attachments.length}</span>}><div className="panel-body">{attachments.length ? <ul className="attachment-list">{attachments.map(file => <li key={file.path}><File size={15} aria-hidden="true" /><div><span>{file.path}</span><span className="annotation quiet">{fileSize(file.size_bytes)}</span></div></li>)}</ul> : <p className="quiet">No files were supplied.</p>}</div></Panel>
       </aside>
     </div>

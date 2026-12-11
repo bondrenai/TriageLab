@@ -112,6 +112,10 @@ func routePattern(path string) string {
 		return "/api/runs/{id}"
 	case segments[1] == "runs":
 		return "/api/runs/{id}/" + strings.Join(segments[3:], "/")
+	case segments[1] == "repositories" && len(segments) == 4 && segments[3] == "refs":
+		return "/api/repositories/{id}/refs"
+	case segments[1] == "repositories":
+		return "/api/repositories/{id}"
 	case segments[1] == "tickets" && len(segments) == 3:
 		return "/" + strings.Join(segments, "/")
 	case segments[1] == "tickets" && segments[2] == "connections":

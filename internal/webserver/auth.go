@@ -129,6 +129,12 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, required auth
 // definition surface (saving kagent resources, ticket connections and
 // procedures, and account management) needs admin.
 func requiredRole(method, path string) auth.Role {
+	if path == "/api/repositories" || strings.HasPrefix(path, "/api/repositories/") {
+		if method == http.MethodGet {
+			return auth.RoleUser
+		}
+		return auth.RoleAdmin
+	}
 	if strings.HasPrefix(path, "/api/tickets/connections") {
 		// The connection registry carries configuration and credential
 		// references, not just workspace state.

@@ -82,6 +82,7 @@ var configFieldDocs = map[string]string{
 	"endpoint":              "kagent MCP API endpoint. HTTPS off-loopback; plain HTTP only on loopback or, with allow_cluster_http, on cluster-internal service names.",
 	"namespace":             "Kubernetes namespace of the kagent installation.",
 	"agent":                 "kagent agent invoked as the investigator.",
+	"repository_template":   "Optional search-capable sandbox template for runs with explicitly selected GitHub repositories. Empty disables repository selection.",
 	"template":              "Standalone sandbox template used for the run's sandbox.",
 	"user_id":               "kagent user identity that owns sessions and sandboxes.",
 	"token_env":             "Environment variable holding the kagent invocation token; the token itself never goes in the file. Optional when token_file is set.",

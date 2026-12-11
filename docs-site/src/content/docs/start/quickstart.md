@@ -18,7 +18,7 @@ about 30 GiB of free disk. Install:
 - Docker, Git, kubectl, Helm 3, and kind 0.33.0
 - Go 1.27.4, plus Node.js 24 if you want the browser workspace
 
-You also need an OpenAI API key. The example investigator uses `gpt-6.1-sol`
+You also need an OpenAI API key. The example investigator uses `gpt-6.2-sol`
 through the Responses API.
 
 Never install this setup into a production or shared cluster. Its kagent

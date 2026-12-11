@@ -39,6 +39,7 @@ export default defineConfig({
           label: "Guides",
           items: [
             { label: "Browser workspace", slug: "guides/workspace" },
+            { label: "Search GitHub repositories", slug: "guides/repository-search" },
             { label: "Results chat and MCP", slug: "guides/chat-mcp" },
             { label: "Pause and resume", slug: "guides/pause-resume" },
             { label: "Sign-in and roles", slug: "guides/sign-in" },

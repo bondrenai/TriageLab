@@ -39,6 +39,36 @@ func TestSupportedAnalysisRetainsReferences(t *testing.T) {
 	}
 }
 
+func TestRepositorySearchCannotEstablishReproduction(t *testing.T) {
+	records := validExperiments()
+	records[0].Command = []string{"/usr/local/bin/triagelab-search", "hybrid", "--query", "timeout"}
+	records[1].Command = []string{"python3", "client.py"}
+	for _, tc := range []struct {
+		name, outcome, want string
+		records             []Experiment
+		refs                []any
+	}{
+		{"only search cited", "reproduced", "inconclusive", records, []any{"failed"}},
+		{"no reproduction attempted", "not_reproduced", "inconclusive", records[:1], nil},
+		{"search and experiment cited", "reproduced", "reproduced", records, []any{"failed", "corrected"}},
+		{"experiment attempted", "not_reproduced", "not_reproduced", records, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := validAnalysis()
+			input["outcome"] = tc.outcome
+			input["reproduced_process_ids"] = append([]any{}, tc.refs...)
+			data, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			value, _, err := ValidateAnalysis(string(data), tc.records)
+			if err != nil || value["outcome"] != tc.want {
+				t.Fatalf("want %s, got %v (error %v)", tc.want, value, err)
+			}
+		})
+	}
+}
+
 func TestRetainedInvestigatorCanReturnOriginalAnalysisShape(t *testing.T) {
 	input := validAnalysis()
 	delete(input, "experiment_assessments")

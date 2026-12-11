@@ -110,14 +110,14 @@ var flagName = regexp.MustCompile(`(?m)^  -(\S+)`)
 // Each subcommand accepts exactly its own options; shared names keep their defaults.
 func TestSubcommandsDefineOnlyTheirOwnFlags(t *testing.T) {
 	for command, want := range map[string][]string{
-		"investigate":    {"agent", "config", "description", "description-file", "dry-run", "exclude", "file", "include", "log", "namespace", "output", "repo", "telemetry"},
+		"investigate":    {"agent", "config", "description", "description-file", "dry-run", "exclude", "file", "github-repo", "github-role", "include", "log", "namespace", "output", "repo", "telemetry"},
 		"serve":          {"allow-resource-writes", "assets", "auth", "chat", "clients", "config", "gitops", "listen", "mcp", "output", "status-context", "status-kubeconfig", "telemetry", "tickets", "users"},
 		"pause":          {"config", "report", "telemetry"},
 		"resume":         {"config", "description", "description-file", "exclude", "file", "include", "log", "repo", "report", "telemetry"},
 		"close":          {"config", "report", "telemetry"},
 		"doctor":         {"config", "telemetry"},
 		"cleanup":        {"config", "report", "telemetry"},
-		"manifest":       {"workload-image"},
+		"manifest":       {"repository-image", "workload-image"},
 		"agent-manifest": {"definition", "namespace"},
 		"version":        nil,
 	} {

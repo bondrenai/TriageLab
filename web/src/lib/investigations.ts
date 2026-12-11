@@ -45,24 +45,9 @@ export const postTicketNote = (id: string, plan: string, body?: string) =>
     body: JSON.stringify(body === undefined ? { plan } : { plan, body }),
   });
 
-import type { UploadEntry } from "./intake";
+import { newRunRequest, type NewRunInput } from "./intake";
 
-export function createRun(input: { description: string; files: (File | UploadEntry)[]; agent?: string; sandbox?: string; namespace?: string }) {
-  const body = new FormData();
-  body.append("description", input.description);
-  for (const item of input.files) {
-    if ("file" in item) {
-      body.append("files", item.file, item.path);
-    } else {
-      body.append("files", item, item.webkitRelativePath || item.name);
-    }
-  }
-  const headers: Record<string, string> = {};
-  if (input.agent) headers["X-TriageLab-Agent"] = input.agent;
-  if (input.sandbox) headers["X-TriageLab-Sandbox"] = input.sandbox;
-  if (input.namespace) headers["X-TriageLab-Namespace"] = input.namespace;
-  return request<{ id: string }>("/api/runs", { method: "POST", body, headers });
-}
+export const createRun = (input: NewRunInput) => request<{ id: string }>("/api/runs", newRunRequest(input));
 
 export function reportURL(id: string, format: "json" | "md") {
   return `/api/runs/${encodeURIComponent(id)}/report.${format}`;

@@ -181,7 +181,7 @@ Authoritative references:
   in Go ADK 1.0.0. Keep it disabled. The trusted sandbox server uses its own
   `tokenPassthrough: true` binding and kagent re-verifies the Kubernetes
   service-account token to recover the caller identity.
-- The installed `triagelab-model` uses OpenAI's `gpt-6.1-sol` with
+- The installed `triagelab-model` uses OpenAI's `gpt-6.2-sol` with
   `spec.openAI.apiFormat: responses`. Reviewed 2026-11-09: OpenAI's GPT-6
   models require the [Responses API for tool calling](https://developers.openai.com/api/docs/models/gpt-6.1-sol),
   kagent's default is `chatCompletions`, and `gpt-4.1` is
@@ -437,3 +437,12 @@ under Apache-2.0. The adapted files identify modifications and the built UI ship
 license texts. TriageLab replaces the gateway schema and extension functions with
 normalized ticket attributes and standard CEL suggestions. Validation uses the
 existing TriageLab server compiler. See [editor details](ui.md#cel-policy-editor).
+
+
+## GitHub source snapshots and local code embeddings
+
+Repository intake uses the same GitHub.com REST version as the issue connector. It lists repository tags, resolves a ref using the commit SHA media type, and follows the tarball redirect to the pinned codeload host. The search image pins Jina's code encoder and tokenizer at build time and executes ONNX inference locally. The deployment digest selects the helper, runtime and weights together.
+
+- [GitHub repository contents and archive endpoints](https://docs.github.com/en/rest/repos/contents?apiVersion=2026-03-10#download-a-repository-archive-tar)
+- [GitHub commit endpoint and SHA media type](https://docs.github.com/en/rest/commits/commits?apiVersion=2026-03-10#get-a-commit)
+- [Pinned code embedding model](https://huggingface.co/jinaai/jina-embeddings-v2-base-code/tree/516f4baf13dec4ddddda8631e019b5737c8bc250)

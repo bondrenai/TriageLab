@@ -265,6 +265,8 @@ tbody tr:nth-child(even) { background: var(--color-zebra); }
 .agent-discovered-tools summary { cursor: pointer; font-size: var(--text-control); }
 .agent-discovered-tools ul { padding: 8px 0 0 12px; }
 .agent-fields .textarea { min-height: 96px; }
+.repository-form { min-inline-size: 0; padding: 0; border: 0; }
+.repository-fields { margin: 8px 0 12px; padding-left: 18px; border-left: 2px solid var(--color-gray-200); }
 .resource-nav { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 20px; }
 .resource-nav a { padding: 7px 12px; font-size: var(--text-control); border-bottom: 2px solid transparent; }
 .resource-nav a:hover { background: var(--color-gray-50); }

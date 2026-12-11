@@ -3,6 +3,7 @@ package investigation
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bondrenai/TriageLab/internal/agent"
@@ -41,10 +42,14 @@ func ValidateAnalysis(text string, experiments []Experiment) (map[string]any, []
 		return nil, nil, err
 	}
 	verified := map[string]bool{}
+	nonSearch := map[string]bool{}
 	for _, e := range experiments {
 		truncated := e.Output != nil && e.Output.Truncated
 		if e.ProcessID != "" && e.exited() && e.OutputsComplete && !truncated && !e.TimedOut && e.ExitCode != nil {
 			verified[e.ProcessID] = true
+			if len(e.Command) == 0 || (e.Command[0] != "/usr/local/bin/triagelab-search" && e.Command[0] != "triagelab-search") {
+				nonSearch[e.ProcessID] = true
+			}
 		}
 	}
 	supported := func(v any) bool {
@@ -104,7 +109,10 @@ func ValidateAnalysis(text string, experiments []Experiment) (map[string]any, []
 		root["evidence_process_ids"] = []any{}
 		warnings = append(warnings, "Unsupported root-cause claim removed")
 	}
-	if (value["outcome"] == "reproduced" && !supported(value["reproduced_process_ids"])) || (value["outcome"] == "not_reproduced" && len(verified) == 0) {
+	// The built-in repository search locates source code without exercising it.
+	references := value["reproduced_process_ids"].([]any)
+	hasExperiment := slices.ContainsFunc(references, func(ref any) bool { return nonSearch[str(ref)] })
+	if (value["outcome"] == "reproduced" && (!hasExperiment || !supported(references))) || (value["outcome"] == "not_reproduced" && len(nonSearch) == 0) {
 		value["outcome"] = "inconclusive"
 		value["reproduced_process_ids"] = []any{}
 		value["summary"] = "Reproduction was not established by the captured execution evidence."

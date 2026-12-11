@@ -68,6 +68,8 @@ type runOptions struct {
 	runNamespace        string
 	files               stringsFlag
 	logs                stringsFlag
+	githubRepos         stringsFlag
+	githubRoles         stringsFlag
 	includes            stringsFlag
 	excludes            stringsFlag
 	dryRun              bool
@@ -88,6 +90,8 @@ func registerRunFlags(flags *flag.FlagSet, command string) *runOptions {
 		flags.StringVar(&opts.output, "output", "reports", "parent directory for private reports")
 		flags.StringVar(&opts.manualAgent, "agent", "", "agent name configured under manual_agents")
 		flags.StringVar(&opts.runNamespace, "namespace", "", "namespace configured under run_namespaces (default: the configured namespace)")
+		flags.Var(&opts.githubRepos, "github-repo", "registered GitHub owner/name[@ref] to search (repeatable; omit to opt out)")
+		flags.Var(&opts.githubRoles, "github-role", "optional role for a selected repository as owner/name=text (repeatable)")
 		flags.Var(&opts.files, "file", "attachment (repeatable)")
 		flags.Var(&opts.logs, "log", "log file (repeatable)")
 		flags.Var(&opts.includes, "include", "glob pattern restricting repository files to ingest (repeatable)")
@@ -124,10 +128,12 @@ func registerRunFlags(flags *flag.FlagSet, command string) *runOptions {
 
 type manifestOptions struct {
 	workloadImage string
+	searchImage   string
 }
 
 func registerManifestFlags(flags *flag.FlagSet) *manifestOptions {
 	opts := &manifestOptions{}
+	flags.StringVar(&opts.searchImage, "repository-image", "", "digest-pinned hybrid search image for the optional triagelab-code-search sandbox template")
 	flags.StringVar(&opts.workloadImage, "workload-image", "", "digest-pinned replacement tools image")
 	return opts
 }
@@ -190,7 +196,7 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 		if !parseFlags(flags, args, errout) {
 			return 2
 		}
-		data, err := agent.Manifest(manifestOpts.workloadImage)
+		data, err := agent.Manifest(manifestOpts.workloadImage, manifestOpts.searchImage)
 		if err != nil {
 			fmt.Fprintln(errout, err)
 			return 2
@@ -260,6 +266,10 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 			fmt.Fprintln(errout, err)
 			return 2
 		}
+		if _, err := selectCLIRepositories(opts, &c, &config); err != nil {
+			fmt.Fprintln(errout, err)
+			return 2
+		}
 		totalBytes := 0
 		for _, a := range c.Attachments {
 			totalBytes += a.SizeBytes
@@ -269,6 +279,9 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 		fmt.Fprintf(out, "Attachments: %d file(s), %d bytes total\n", len(c.Attachments), totalBytes)
 		for _, a := range c.Attachments {
 			fmt.Fprintf(out, "  %s (%d bytes, sha256:%s)\n", a.Path, a.SizeBytes, a.SHA256[:12])
+		}
+		for _, repo := range c.Repositories {
+			fmt.Fprintf(out, "  GitHub %s (requested ref %q, resolved at run start)\n", repo.Repository, repo.Ref)
 		}
 		return 0
 	}
@@ -482,6 +495,11 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 		// The allowlist is workspace launch policy, not a run setting.
 		runner.Config.RunNamespaces = nil
 		c, err := ingestRunOptions(opts)
+		if err != nil {
+			fmt.Fprintln(errout, err)
+			return 2
+		}
+		runner.RepositoryPlan, err = selectCLIRepositories(opts, &c, &runner.Config)
 		if err != nil {
 			fmt.Fprintln(errout, err)
 			return 2

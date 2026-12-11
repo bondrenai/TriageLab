@@ -28,6 +28,7 @@ import (
 	"github.com/bondrenai/TriageLab/internal/agent"
 	"github.com/bondrenai/TriageLab/internal/auth"
 	"github.com/bondrenai/TriageLab/internal/casefile"
+	"github.com/bondrenai/TriageLab/internal/coderepo"
 	"github.com/bondrenai/TriageLab/internal/investigation"
 	"github.com/bondrenai/TriageLab/internal/kagent"
 	"github.com/bondrenai/TriageLab/internal/report"
@@ -91,6 +92,8 @@ type Server struct {
 	auditMu         sync.Mutex
 	oauthMu         sync.Mutex
 	oauthInitiators map[string]oauthInitiator
+	repoMu          sync.Mutex
+	repoClient      repositoryClient
 	ticketMu        sync.RWMutex
 	ticketConns     []*ticketConn
 	gitops          *gitopsSync
@@ -199,7 +202,7 @@ func New(ctx context.Context, config investigation.Config, directory, assets str
 		assetRoot.Close()
 		return nil, err
 	}
-	return &Server{ctx: ctx, config: config, backend: backend, secrets: append([]string(nil), secrets...), directory: directory, reports: root, assets: assetRoot}, nil
+	return &Server{ctx: ctx, repoClient: coderepo.NewClient(), config: config, backend: backend, secrets: append([]string(nil), secrets...), directory: directory, reports: root, assets: assetRoot}, nil
 }
 
 // Close rejects new work, cancels the active investigation, and waits for its
@@ -480,8 +483,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		resourceDefinition(s, w, r, "egresspolicies", agent.RenderEgressPolicyDefinition, func(d agent.EgressPolicyDefinition) string { return d.Name })
 		return
 	}
+	if r.URL.Path == "/api/repositories" || strings.HasPrefix(r.URL.Path, "/api/repositories/") {
+		s.repositoryRoute(w, r)
+		return
+	}
 	if r.URL.Path == "/api/settings" && r.Method == http.MethodGet {
-		jsonResponse(w, http.StatusOK, map[string]any{"agent": s.config.Agent, "sandbox_template": s.config.Template, "namespace": s.config.Namespace, "run_namespaces": s.runNamespaceNames(), "resource_writes": s.resourceWrites, "manual_agents": s.manualAgentNames(), "max_file_bytes": casefile.MaxFileBytes, "max_total_bytes": casefile.MaxTotalBytes, "max_files": casefile.MaxFiles, "max_description_bytes": casefile.MaxDescriptionBytes, "max_experiments": s.config.MaxExperiments, "timeout_seconds": s.config.InvestigationTimeout, "max_queued_runs": s.config.MaxQueuedRuns})
+		jsonResponse(w, http.StatusOK, map[string]any{"agent": s.config.Agent, "sandbox_template": s.config.Template, "repository_template": s.config.RepositoryTemplate, "namespace": s.config.Namespace, "run_namespaces": s.runNamespaceNames(), "resource_writes": s.resourceWrites, "manual_agents": s.manualAgentNames(), "max_file_bytes": casefile.MaxFileBytes, "max_total_bytes": casefile.MaxTotalBytes, "max_files": casefile.MaxFiles, "max_description_bytes": casefile.MaxDescriptionBytes, "max_experiments": s.config.MaxExperiments, "timeout_seconds": s.config.InvestigationTimeout, "max_queued_runs": s.config.MaxQueuedRuns})
 		return
 	}
 	if r.URL.Path == "/api/runs" {
@@ -820,6 +827,10 @@ func safeUploadName(name string) bool {
 }
 
 func (s *Server) ingestUpload(w http.ResponseWriter, r *http.Request) (casefile.Case, error) {
+	return s.ingestRunUpload(w, r, nil)
+}
+
+func (s *Server) ingestRunUpload(w http.ResponseWriter, r *http.Request, selections *[]coderepo.Selection) (casefile.Case, error) {
 	// Multipart headers count towards this limit as well as bounded file bodies.
 	r.Body = http.MaxBytesReader(w, r.Body, casefile.MaxTotalBytes+casefile.MaxDescriptionBytes+(128<<10))
 	reader, err := r.MultipartReader()
@@ -847,6 +858,16 @@ func (s *Server) ingestUpload(w http.ResponseWriter, r *http.Request) (casefile.
 		if err != nil {
 			part.Close()
 			return casefile.Case{}, fmt.Errorf("Invalid attachment header")
+		}
+		if params["name"] == "repositories" && params["filename"] == "" && selections != nil {
+			body, readErr := io.ReadAll(io.LimitReader(part, (32<<10)+1))
+			part.Close()
+			d := json.NewDecoder(bytes.NewReader(body))
+			d.DisallowUnknownFields()
+			if *selections != nil || readErr != nil || len(body) > 32<<10 || d.Decode(selections) != nil || *selections == nil || len(*selections) > coderepo.MaxSelections || d.Decode(new(any)) != io.EOF {
+				return casefile.Case{}, errors.New("invalid or duplicate repository selection")
+			}
+			continue
 		}
 		if params["name"] == "description" && params["filename"] == "" {
 			content, readErr := io.ReadAll(io.LimitReader(part, casefile.MaxDescriptionBytes+1))
@@ -949,24 +970,12 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		}
 		sandbox = sandboxes[0]
 	}
-	template, err := s.selectSandbox(r.Context(), sandbox, namespace)
-	if err != nil {
-		switch {
-		case errors.Is(err, errSandboxForbidden):
-			fail(w, http.StatusForbidden, err.Error())
-		case errors.Is(err, kagent.ErrResourceNotFound):
-			fail(w, http.StatusBadRequest, "Choose a saved sandbox template or the workspace default.")
-		default:
-			fail(w, http.StatusBadRequest, "Could not verify the selected sandbox template. Check the sandbox picker or Deployment status.")
-		}
-		return
-	}
-	config.Template = template
 	config.Namespace = namespace
 	// The allowlist is workspace launch policy, not a run setting; keeping it
 	// out of the saved config lets runs resume across allowlist edits.
 	config.RunNamespaces = nil
-	c, err := s.ingestUpload(w, r)
+	var selections []coderepo.Selection
+	c, err := s.ingestRunUpload(w, r, &selections)
 	if err != nil {
 		fail(w, 400, fmt.Sprint(report.Redact(err.Error(), s.secretList()...)))
 		return
@@ -981,7 +990,34 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 	} else if actor.Via == "mcp" {
 		trigger = "mcp"
 	}
-	if err := s.launchRun(c, nil, config, extraTools, actor.Username, trigger); err != nil {
+	if len(selections) > 0 && trigger != "ui" {
+		fail(w, http.StatusForbidden, "Repository selection requires an interactive workspace account")
+		return
+	}
+	if len(selections) > 0 && sandbox != "" && sandbox != config.RepositoryTemplate {
+		fail(w, 400, "Select the repository search sandbox for repository-enabled runs")
+		return
+	}
+	if len(selections) == 0 {
+		config.Template, err = s.selectSandbox(r.Context(), sandbox, namespace)
+		if err != nil {
+			switch {
+			case errors.Is(err, errSandboxForbidden):
+				fail(w, http.StatusForbidden, err.Error())
+			case errors.Is(err, kagent.ErrResourceNotFound):
+				fail(w, http.StatusBadRequest, "Choose a saved sandbox template or the workspace default.")
+			default:
+				fail(w, http.StatusBadRequest, "Could not verify the selected sandbox template. Check the sandbox picker or Deployment status.")
+			}
+			return
+		}
+	}
+	plan, err := investigation.SelectRepositories(&c, &config, s.directory, selections, s.repoClient)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	if err := s.launchRun(c, nil, config, extraTools, actor.Username, trigger, plan); err != nil {
 		s.writeLaunchError(w, err)
 		return
 	}
@@ -1014,11 +1050,11 @@ func (s *Server) launchTicketAs(actor string) ticketflow.Launch {
 			config.Namespace = target.Namespace
 		}
 		config.RunNamespaces = nil
-		return s.launchRun(c, reserve, config, target.Tools, actor, "ticket")
+		return s.launchRun(c, reserve, config, target.Tools, actor, "ticket", nil)
 	}
 }
 
-func (s *Server) launchRun(c casefile.Case, reserve func() error, config investigation.Config, extraTools []string, actor, trigger string) error {
+func (s *Server) launchRun(c casefile.Case, reserve func() error, config investigation.Config, extraTools []string, actor, trigger string, plan *investigation.RepositoryPlan) error {
 	s.mu.Lock()
 	if s.closed || s.ctx.Err() != nil {
 		s.mu.Unlock()
@@ -1048,6 +1084,7 @@ func (s *Server) launchRun(c casefile.Case, reserve func() error, config investi
 		}
 	}
 	op := func(ctx context.Context, runner *investigation.Investigator) error {
+		runner.RepositoryPlan = plan
 		_, err := runner.Run(ctx, c, dir)
 		return err
 	}

@@ -22,6 +22,8 @@ triagelab investigate [options]
 | `--dry-run` | false | validate and print the case files that would be ingested without contacting kagent |
 | `--exclude` | (repeatable) | glob pattern excluding repository files or directories from ingestion (repeatable) |
 | `--file` | (repeatable) | attachment (repeatable) |
+| `--github-repo` | (repeatable) | registered GitHub owner/name[@ref] to search (repeatable; omit to opt out) |
+| `--github-role` | (repeatable) | optional role for a selected repository as owner/name=text (repeatable) |
 | `--include` | (repeatable) | glob pattern restricting repository files to ingest (repeatable) |
 | `--log` | (repeatable) | log file (repeatable) |
 | `--namespace` | (none) | namespace configured under run_namespaces (default: the configured namespace) |
@@ -141,6 +143,7 @@ triagelab manifest [options]
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--repository-image` | (none) | digest-pinned hybrid search image for the optional triagelab-code-search sandbox template |
 | `--workload-image` | (none) | digest-pinned replacement tools image |
 
 ## agent-manifest

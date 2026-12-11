@@ -16,6 +16,7 @@ type Config struct {
 	Namespace            string              `json:"namespace"`
 	Agent                string              `json:"agent"`
 	Template             string              `json:"template"`
+	RepositoryTemplate   string              `json:"repository_template,omitempty"`
 	UserID               string              `json:"user_id"`
 	TokenEnv             string              `json:"token_env"`
 	TokenFile            string              `json:"token_file,omitempty"`
@@ -86,6 +87,9 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(c.TokenFile) != c.TokenFile || len(c.TokenFile) > 4096 || strings.ContainsAny(c.TokenFile, "\x00\r\n") {
 			return fmt.Errorf("token_file must be a valid file path without surrounding whitespace or control characters")
 		}
+	}
+	if c.RepositoryTemplate != "" && !agent.ValidResourceName(c.RepositoryTemplate) {
+		return fmt.Errorf("repository_template must be a valid sandbox template name")
 	}
 	if c.MaxQueuedRuns < 0 || c.MaxQueuedRuns > 16 {
 		return fmt.Errorf("max_queued_runs must be between 0 and 16")
