@@ -47,25 +47,26 @@ var ErrRetentionUnsupported = errors.New("this kagent controller does not retain
 // case text, process output, or model replies. Reports are evidence views, not
 // authority for resource identity or continuation settings.
 type State struct {
-	RepositorySearch       bool     `json:"repository_search,omitempty"`
-	Version                int      `json:"version"`
-	Config                 Config   `json:"config"`
-	AdditionalTools        []string `json:"additional_tools,omitempty"`
-	Trigger                string   `json:"trigger,omitempty"`
-	Actor                  string   `json:"actor,omitempty"`
-	RunID                  string   `json:"run_id"`
-	Round                  int      `json:"round"`
-	Phase                  string   `json:"phase"`
-	SandboxID              string   `json:"sandbox_id,omitempty"`
-	SessionID              string   `json:"session_id,omitempty"`
-	TaskID                 string   `json:"task_id,omitempty"`
-	MessageID              string   `json:"message_id,omitempty"`
-	UpdatedAt              string   `json:"updated_at"`
-	PauseReady             bool     `json:"pause_ready,omitempty"`
-	ResumeFromRound        int      `json:"resume_from_round,omitempty"`
-	ContinuationDigest     string   `json:"continuation_digest,omitempty"`
-	SandboxCreationPending bool     `json:"sandbox_creation_pending,omitempty"`
-	SessionCreationPending bool     `json:"session_creation_pending,omitempty"`
+	RepositorySearch       bool                  `json:"repository_search,omitempty"`
+	Repositories           []casefile.Repository `json:"repositories,omitempty"`
+	Version                int                   `json:"version"`
+	Config                 Config                `json:"config"`
+	AdditionalTools        []string              `json:"additional_tools,omitempty"`
+	Trigger                string                `json:"trigger,omitempty"`
+	Actor                  string                `json:"actor,omitempty"`
+	RunID                  string                `json:"run_id"`
+	Round                  int                   `json:"round"`
+	Phase                  string                `json:"phase"`
+	SandboxID              string                `json:"sandbox_id,omitempty"`
+	SessionID              string                `json:"session_id,omitempty"`
+	TaskID                 string                `json:"task_id,omitempty"`
+	MessageID              string                `json:"message_id,omitempty"`
+	UpdatedAt              string                `json:"updated_at"`
+	PauseReady             bool                  `json:"pause_ready,omitempty"`
+	ResumeFromRound        int                   `json:"resume_from_round,omitempty"`
+	ContinuationDigest     string                `json:"continuation_digest,omitempty"`
+	SandboxCreationPending bool                  `json:"sandbox_creation_pending,omitempty"`
+	SessionCreationPending bool                  `json:"session_creation_pending,omitempty"`
 	// Retention records the controller capability probed when the run was
 	// created. It gates every pause path and rebuilds the exact sandbox
 	// creation request, so resume and close never re-probe.
@@ -733,16 +734,20 @@ func (i *Investigator) steerRound(parent context.Context, activeCtx *context.Con
 			return fmt.Errorf("incomplete continuation file upload")
 		}
 	}
+	runContext := map[string]any{
+		"repository_search":          state.RepositorySearch,
+		"sandbox_id":                 state.SandboxID,
+		"workspace":                  "/data/workspace",
+		"additional_input_directory": workspace,
+		"round":                      state.Round,
+		"max_experiments":            i.Config.MaxExperiments,
+		"process_timeout_seconds":    i.Config.ProcessTimeout,
+	}
+	if len(state.Repositories) > 0 {
+		runContext["repositories"] = state.Repositories
+	}
 	message, err := json.Marshal(map[string]any{
-		"run_context": map[string]any{
-			"repository_search":          state.RepositorySearch,
-			"sandbox_id":                 state.SandboxID,
-			"workspace":                  "/data/workspace",
-			"additional_input_directory": workspace,
-			"round":                      state.Round,
-			"max_experiments":            i.Config.MaxExperiments,
-			"process_timeout_seconds":    i.Config.ProcessTimeout,
-		},
+		"run_context":                      runContext,
 		"untrusted_additional_information": added,
 	})
 	if err != nil {
@@ -1025,8 +1030,20 @@ func (i *Investigator) Resume(parent context.Context, added casefile.Case, dir s
 			return result, fmt.Errorf("incomplete continuation file upload")
 		}
 	}
+	runContext := map[string]any{
+		"sandbox_id":                 state.SandboxID,
+		"repository_search":          state.RepositorySearch,
+		"workspace":                  "/data/workspace",
+		"additional_input_directory": workspace,
+		"round":                      state.Round,
+		"max_experiments":            i.Config.MaxExperiments,
+		"process_timeout_seconds":    i.Config.ProcessTimeout,
+	}
+	if len(state.Repositories) > 0 {
+		runContext["repositories"] = state.Repositories
+	}
 	message, err := json.Marshal(map[string]any{
-		"run_context":                      map[string]any{"sandbox_id": state.SandboxID, "repository_search": state.RepositorySearch, "workspace": "/data/workspace", "additional_input_directory": workspace, "round": state.Round, "max_experiments": i.Config.MaxExperiments, "process_timeout_seconds": i.Config.ProcessTimeout},
+		"run_context":                      runContext,
 		"untrusted_additional_information": added,
 	})
 	if err != nil {

@@ -17,6 +17,7 @@ Do not use a live `main` branch as a dependency.
 | Component | Pin | Identity |
 | --- | --- | --- |
 | kagent CLI/charts/runtime | `v1.0.0` (chart `1.0.0`) | `a08cde76ad6482dd758a4220b14213d79185ac30` |
+| kmcp controller/CRDs (`MCPServer`) | `v0.4.0` (`kagent.dev/v1alpha1`) | `8f26f0474e1e36699673246512b7040bd8b63775` |
 | TriageLab kagent controller fork | v1.0.0 plus retained suspended sandboxes, [bondrenai/kagent#1](https://github.com/bondrenai/kagent/pull/1) | `048e1016d50b209dba01065d0d10dfd80b78fb41` |
 | Controller runtime base image | `controller:1.0.0` | `sha256:a85cc7452b403e879f592a094dfb3fb3f40b3552a2c1c91956184c7280850ed5` |
 | kagent's Substrate Helm distribution | `v1.0.0` (chart `1.0.0`) | `kagent-dev/substrate`, `563df06f6be751c101539986896c17c55aa22a9d` |
@@ -439,10 +440,17 @@ normalized ticket attributes and standard CEL suggestions. Validation uses the
 existing TriageLab server compiler. See [editor details](ui.md#cel-policy-editor).
 
 
-## GitHub source snapshots and local code embeddings
+## GitHub source snapshots and deployed MCP code search
 
-Repository intake uses the same GitHub.com REST version as the issue connector. It lists repository tags, resolves a ref using the commit SHA media type, and follows the tarball redirect to the pinned codeload host. The search image pins Jina's code encoder and tokenizer at build time and executes ONNX inference locally. The deployment digest selects the helper, runtime and weights together.
+GitHub documents a 100,000-entry and 7 MiB limit for a recursive tree. The second is not the response size: on 2026-12-16 `kubernetes/kubernetes` answered 38,310 entries in 12.1 MiB with `truncated: false`. Intake therefore accepts a listing of up to 64 MiB and relies on `truncated`.
+
+Repository intake uses the same GitHub.com REST version as the issue connector. It lists repository tags, resolves a ref using the commit SHA media type, lists the pinned commit through the recursive Git Trees endpoint, and follows the tarball redirect to the pinned codeload host. Asked for a full commit id, the trees endpoint answers with that commit's tree and echoes the commit id in `sha`; intake requires the echo, refuses a truncated listing, and stages a file only when its archive bytes hash to the blob id the listing gave it. The archive is streamed, never held in memory: a repository with at most 320 MiB of eligible text (archive limits 512 MiB compressed / 2 GiB unpacked / 100,000 entries) becomes a cached gzip-compressed tar of its eligible files on disk, and a larger one falls back to a ranked 200-file sample ported from Bondren's `internal/codesnapshot`.
+
+Code search runs as a deployed `kagent.dev/v1alpha1` `MCPServer` (`triagelab code-search-mcp`, reconciled by pinned `kmcp` `v0.4.0`) paired with an `api.kagent.dev/v1alpha3` `RemoteMCPServer`, leaving every run's `SandboxTemplate` completely untouched so teams bring their own workload images. The server exposes `search_code` (pure-Go BM25 over 60-line windows and case-insensitive `exact` search), `find_files`, and `read_code` over Streamable HTTP (`/mcp`), reads its repository allowlist from a mounted ConfigMap (`triagelab-code-search-repos` under `/configmaps/triagelab-code-search-repos/repositories.json`), and receives private GitHub tokens from Kubernetes Secrets via `spec.deployment.secretRefs`. TriageLab's Repositories UI manages the repo list, resolves selected refs to pinned 40-char commit SHAs at run start, passes those pinned targets in `run_context.repositories`, and syncs the allowlist ConfigMap when resource writes are enabled. Upstream, `secretRefs` become container `envFrom` entries and `configMapRefs` mount under `/configmaps/<name>`. An index build runs apart from the request that started it, because kagent cancels a tool call at its timeout. Postings are delta-encoded in memory and source text stays in an unlinked file.
+
+TriageLab's MCP servers deployment tooling (`triagelab mcp-manifest` and the MCP servers editor) supports both external `RemoteMCPServer` URLs and container-backed `kagent.dev/v1alpha1` `MCPServer` deployments (`http` or `stdio` transport) paired with a `RemoteMCPServer`.
 
 - [GitHub repository contents and archive endpoints](https://docs.github.com/en/rest/repos/contents?apiVersion=2026-03-10#download-a-repository-archive-tar)
 - [GitHub commit endpoint and SHA media type](https://docs.github.com/en/rest/commits/commits?apiVersion=2026-03-10#get-a-commit)
-- [Pinned code embedding model](https://huggingface.co/jinaai/jina-embeddings-v2-base-code/tree/516f4baf13dec4ddddda8631e019b5737c8bc250)
+- [GitHub Git Trees endpoint](https://docs.github.com/en/rest/git/trees?apiVersion=2026-03-10#get-a-tree)
+- [kmcp v0.4.0 MCPServer CRD types](https://github.com/kagent-dev/kmcp/blob/8f26f0474e1e36699673246512b7040bd8b63775/api/v1alpha1/mcpserver_types.go)

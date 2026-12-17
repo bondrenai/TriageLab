@@ -1,6 +1,11 @@
 # Roadmap
 
-- [x] Add per-run GitHub repository selection and offline hybrid search for manual investigations.
+- [x] Add per-run GitHub repository selection and code search for manual investigations,
+      served by an MCP server deployed through kagent and kmcp.
+- [ ] Authenticate the code-search endpoint, and scope it to one run's repositories,
+      instead of relying on a NetworkPolicy and the transcript check.
+- [ ] List repositories past GitHub's recursive tree limit (`torvalds/linux`,
+      `elastic/elasticsearch`) one directory at a time. They are refused today.
 - [ ] Evaluate symptom-to-code retrieval and the remaining reproduction budget on resolved cases in the live sandbox.
 
 - [x] Add opt-in GitOps reconciliation for namespaced ticket connections and

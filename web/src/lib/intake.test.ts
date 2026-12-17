@@ -3,18 +3,18 @@ import test from "node:test";
 import { filterRunHistory, isIgnoredFolderPath, newRunRequest, prepareFolderSelection } from "./intake.ts";
 import type { RunSummary } from "./types/investigation.ts";
 
-test("new run carries exactly the chosen repositories and lets the workspace select its search sandbox", () => {
+test("new run carries chosen repositories alongside the user's chosen sandbox", () => {
   const repositories = [
     { id: "checkout", ref: "v2.4", role: "Emits the error" },
     { id: "sdk", ref: "", role: "" },
   ];
-  const input = { description: "Checkout timed out", files: [], sandbox: "python", repositories };
+  const input = { description: "Checkout timed out", files: [], sandbox: "team-node", repositories };
   const selected = newRunRequest(input);
   assert.deepEqual(JSON.parse(String(selected.body.get("repositories"))), repositories);
-  assert.equal(selected.headers["X-TriageLab-Sandbox"], undefined);
+  assert.equal(selected.headers["X-TriageLab-Sandbox"], "team-node");
   const optedOut = newRunRequest({ ...input, repositories: [] });
   assert.equal(optedOut.body.get("repositories"), "[]");
-  assert.equal(optedOut.headers["X-TriageLab-Sandbox"], "python");
+  assert.equal(optedOut.headers["X-TriageLab-Sandbox"], "team-node");
 });
 
 test("prepareFolderSelection strips shared root folder and skips ignored build directories", () => {

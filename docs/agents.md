@@ -63,6 +63,9 @@ rules:
   - apiGroups: [api.kagent.dev]
     resources: [agents, modelconfigs, remotemcpservers, sandboxtemplates, egresspolicies]
     verbs: [list]
+  - apiGroups: [kagent.dev] # deployed MCP servers; needs kmcp
+    resources: [mcpservers]
+    verbs: [list]
 ```
 
 The workspace refreshes status while the tab is open. The Agents tab shows
@@ -84,7 +87,17 @@ rules:
   - apiGroups: [api.kagent.dev]
     resources: [harnesses]
     verbs: [get, create]
+  - apiGroups: [kagent.dev] # deployed MCP servers; needs kmcp
+    resources: [mcpservers]
+    verbs: [list, get, create, update]
+  - apiGroups: [""] # the code-search repository allowlist
+    resources: [configmaps]
+    verbs: [get, create, update]
 ```
+
+Anyone who can create an `MCPServer` can run a container in the namespace and
+read any Secret there by referencing it. Grant these writes only to a workspace
+whose admins may do both.
 
 Save writes the definition to Kubernetes and kagent reconciles it asynchronously.
 TriageLab preserves the editable definition on the resource. If it changes while

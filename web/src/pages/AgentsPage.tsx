@@ -38,8 +38,9 @@ function usePreviewedResources(storageKey: string, kind: string, namespace?: str
   }, [choices, storageKey]);
 
   function remember(manifest: kagentManifest, tools?: string[]) {
-    const resource = manifest.metadata;
-    if (manifest.kind !== kind || !resource) return;
+    const matched = manifest.kind === kind ? manifest : manifest.items?.find(item => item.kind === kind);
+    const resource = matched?.metadata;
+    if (!resource) return;
     setChoices(previous => [
       { ...resource, tools },
       ...previous.filter(choice => choice.namespace !== resource.namespace || choice.name !== resource.name),

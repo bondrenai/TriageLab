@@ -18,7 +18,6 @@ import (
 
 	"github.com/bondrenai/TriageLab/internal/agent"
 	"github.com/bondrenai/TriageLab/internal/casefile"
-	"github.com/bondrenai/TriageLab/internal/coderepo"
 	"github.com/bondrenai/TriageLab/internal/kagent"
 	"github.com/bondrenai/TriageLab/internal/report"
 	"github.com/bondrenai/TriageLab/internal/telemetry"
@@ -327,18 +326,19 @@ func (i *Investigator) Run(parent context.Context, c casefile.Case, dir string) 
 		runSpan.End()
 		loadInstruments().runEnded(status, outcome, trigger, time.Since(runStart).Seconds(), len(result.Experiments))
 	}()
-	var snapshots []coderepo.Snapshot
+	var resolvedRepos []casefile.Repository
 	if i.RepositoryPlan != nil {
-		i.progress(ctx, "Preparing selected GitHub repositories")
-		snapshots, err = i.fetchRepositories(ctx, c.Repositories)
+		i.progress(ctx, "Resolving selected GitHub repositories")
+		resolvedRepos, err = i.resolveRepositories(ctx, c.Repositories)
 		if err != nil {
 			return result, err
 		}
-		c.Repositories = make([]casefile.Repository, 0, len(snapshots))
-		for _, snapshot := range snapshots {
-			c.Repositories = append(c.Repositories, snapshot.Metadata)
-		}
+		c.Repositories = resolvedRepos
+		state.Repositories = resolvedRepos
 		result.Case = c
+		if err := saveState(dir, &state); err != nil {
+			return result, err
+		}
 		if err := i.persist(dir, result); err != nil {
 			return result, err
 		}
@@ -399,9 +399,6 @@ func (i *Investigator) Run(parent context.Context, c casefile.Case, dir string) 
 	sandboxSpan.End()
 	sid := str(sandbox["id"])
 	fileCount := len(c.Attachments)
-	for _, snapshot := range snapshots {
-		fileCount += len(snapshot.Files)
-	}
 	i.progress(ctx, fmt.Sprintf("Uploading %d files", fileCount))
 	uploadCtx, uploadSpan := tracer().Start(ctx, "investigation.inputs.upload")
 	defer uploadSpan.End()
@@ -412,18 +409,21 @@ func (i *Investigator) Run(parent context.Context, c casefile.Case, dir string) 
 			return result, err
 		}
 	}
-	if err := i.stageRepositories(uploadCtx, sid, snapshots); err != nil {
-		return result, fmt.Errorf("stage repository snapshot: %w", err)
-	}
-	for _, snapshot := range snapshots {
-		for _, file := range snapshot.Files {
-			uploadedBytes += len(file.Content)
-		}
-	}
 	uploadSpan.SetAttributes(attribute.Int("files", fileCount), attribute.Int("bytes", uploadedBytes))
 	uploadSpan.End()
+	runContext := map[string]any{
+		"sandbox_id":                            sid,
+		"workspace":                             "/data/workspace",
+		"reserved_continuation_input_directory": "/data/workspace/rounds",
+		"repository_search":                     state.RepositorySearch,
+		"max_experiments":                       i.Config.MaxExperiments,
+		"process_timeout_seconds":               i.Config.ProcessTimeout,
+	}
+	if len(state.Repositories) > 0 {
+		runContext["repositories"] = state.Repositories
+	}
 	message, err := json.Marshal(map[string]any{
-		"run_context":    map[string]any{"sandbox_id": sid, "workspace": "/data/workspace", "reserved_continuation_input_directory": "/data/workspace/rounds", "repository_search": state.RepositorySearch, "max_experiments": i.Config.MaxExperiments, "process_timeout_seconds": i.Config.ProcessTimeout},
+		"run_context":    runContext,
 		"untrusted_case": c,
 	})
 	if err != nil {
@@ -610,15 +610,20 @@ func (i *Investigator) collectEvidence(ctx context.Context, r *Report, observed 
 		seenCalls[call.ID] = true
 	}
 	if len(r.Case.Repositories) > 0 {
-		summarizeFileReads(calls)
+		err = checkCodeScope(calls, r.Case.Repositories)
+		summarizeCodeReads(calls)
 	}
 	r.ToolCalls = calls
+	if err != nil {
+		return "", err
+	}
 	starts, err := kagent.ProcessStarts(calls, sid)
 	if err != nil {
 		return "", err
 	}
 	for _, call := range calls {
-		if !agent.IsSandboxTool(call.Name) && !slices.Contains(i.AdditionalTools, call.Name) {
+		allowedCodeTool := len(r.Case.Repositories) > 0 && slices.Contains(agent.CodeSearchTools(), call.Name)
+		if !agent.IsSandboxTool(call.Name) && !allowedCodeTool && !slices.Contains(i.AdditionalTools, call.Name) {
 			return "", fmt.Errorf("investigator used a tool outside the configured tool set")
 		}
 	}
@@ -633,6 +638,12 @@ func (i *Investigator) collectEvidence(ctx context.Context, r *Report, observed 
 			i.progress(ctx, "Investigator wrote a sandbox file")
 		case "kill_sandbox_process":
 			i.progress(ctx, "Investigator stopped a sandbox process")
+		case "search_code":
+			i.progress(ctx, "Investigator searched repository code")
+		case "find_files":
+			i.progress(ctx, "Investigator listed repository files")
+		case "read_code":
+			i.progress(ctx, "Investigator read repository code")
 		default:
 			if !agent.IsSandboxTool(call.Name) {
 				i.progress(ctx, fmt.Sprintf("Investigator called tool %s", call.Name))

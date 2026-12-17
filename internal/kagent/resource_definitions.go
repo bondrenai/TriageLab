@@ -12,8 +12,11 @@ import (
 
 const (
 	resourceAPIVersion   = "api.kagent.dev/v1alpha3"
+	kmcpAPIVersion       = "kagent.dev/v1alpha1"
 	definitionAnnotation = "triagelab.bondren.ai/definition"
 	runtimeAnnotation    = "triagelab.bondren.ai/runtime-for"
+	mcpServerAnnotation  = "triagelab.bondren.ai/mcpserver-for"
+	managedAnnotation    = "triagelab.bondren.ai/managed-by"
 )
 
 var (
@@ -49,7 +52,14 @@ type SavedDefinition struct {
 }
 
 func (d *DeploymentReader) collectionPath(resource string) string {
+	if resource == "mcpservers" {
+		return "/apis/" + kmcpAPIVersion + "/namespaces/" + d.namespace + "/" + resource
+	}
 	return "/apis/" + resourceAPIVersion + "/namespaces/" + d.namespace + "/" + resource
+}
+
+func (d *DeploymentReader) coreCollectionPath(resource string) string {
+	return "/api/v1/namespaces/" + d.namespace + "/" + resource
 }
 
 func (d *DeploymentReader) Definition(ctx context.Context, resource, name string) (SavedDefinition, error) {
@@ -67,7 +77,7 @@ func (d *DeploymentReader) resource(ctx context.Context, resource, name string) 
 		return nil, ErrResourceInvalid
 	}
 	switch resource {
-	case "agents", "modelconfigs", "remotemcpservers", "harnesses", "sandboxtemplates", "egresspolicies":
+	case "agents", "modelconfigs", "remotemcpservers", "mcpservers", "harnesses", "sandboxtemplates", "egresspolicies":
 		return d.read(ctx, d.collectionPath(resource)+"/"+name, deploymentReadLimit)
 	default:
 		return nil, ErrResourceInvalid
@@ -100,6 +110,7 @@ func (d *DeploymentReader) Save(ctx context.Context, resource string, manifest, 
 		return SavedDefinition{}, err
 	}
 	var runtime *resourceObject
+	var deployedMCP *resourceObject
 	if item.Kind == "List" && resource == "agents" {
 		switch len(item.Items) {
 		case 1:
@@ -110,18 +121,25 @@ func (d *DeploymentReader) Save(ctx context.Context, resource string, manifest, 
 		default:
 			return SavedDefinition{}, ErrResourceInvalid
 		}
+	} else if item.Kind == "List" && resource == "remotemcpservers" {
+		if len(item.Items) != 2 {
+			return SavedDefinition{}, ErrResourceInvalid
+		}
+		deployedMCP = &item.Items[0]
+		item = item.Items[1]
 	}
 	kind := map[string]string{
 		"agents": "Agent", "modelconfigs": "ModelConfig", "remotemcpservers": "RemoteMCPServer",
 		"sandboxtemplates": "SandboxTemplate", "egresspolicies": "EgressPolicy",
 	}[resource]
-	if kind == "" || !d.validObject(item, kind) || (runtime != nil && !d.validObject(*runtime, "Harness")) {
+	if kind == "" || !d.validObject(item, kind) || (runtime != nil && !d.validObject(*runtime, "Harness")) ||
+		(deployedMCP != nil && (!d.validKMCPObject(*deployedMCP, "MCPServer") || deployedMCP.Metadata.Name != item.Metadata.Name)) {
 		return SavedDefinition{}, ErrResourceInvalid
 	}
 	path := d.collectionPath(resource)
 	verb := "create"
 	var current []byte
-	if revision != "" || runtime != nil {
+	if revision != "" || runtime != nil || deployedMCP != nil {
 		data, err := d.resource(ctx, resource, item.Metadata.Name)
 		if revision == "" {
 			if err == nil {
@@ -159,6 +177,11 @@ func (d *DeploymentReader) Save(ctx context.Context, resource string, manifest, 
 			return SavedDefinition{}, err
 		}
 	}
+	if deployedMCP != nil {
+		if err := d.upsertMCPServer(ctx, *deployedMCP, item.Metadata.Name); err != nil {
+			return SavedDefinition{}, err
+		}
+	}
 	data, err := d.raw(ctx, verb, path, payload, deploymentReadLimit)
 	if err != nil {
 		return SavedDefinition{}, err
@@ -168,6 +191,11 @@ func (d *DeploymentReader) Save(ctx context.Context, resource string, manifest, 
 
 func (d *DeploymentReader) validObject(item resourceObject, kind string) bool {
 	return item.APIVersion == resourceAPIVersion && item.Kind == kind &&
+		item.Metadata.Namespace == d.namespace && resourceName.MatchString(item.Metadata.Name) && len(item.Spec) != 0
+}
+
+func (d *DeploymentReader) validKMCPObject(item resourceObject, kind string) bool {
+	return item.APIVersion == kmcpAPIVersion && item.Kind == kind &&
 		item.Metadata.Namespace == d.namespace && resourceName.MatchString(item.Metadata.Name) && len(item.Spec) != 0
 }
 
@@ -209,6 +237,104 @@ func (d *DeploymentReader) stageRuntime(ctx context.Context, runtime resourceObj
 		return ErrResourceConflict
 	}
 	return nil
+}
+
+// upsertMCPServer creates or updates a TriageLab-owned kagent.dev/v1alpha1
+// MCPServer before saving its paired RemoteMCPServer. Existing unmanaged
+// MCPServers are never overwritten.
+func (d *DeploymentReader) upsertMCPServer(ctx context.Context, server resourceObject, owner string) error {
+	server.Metadata.Annotations = map[string]string{mcpServerAnnotation: owner}
+	payload, err := json.Marshal(server)
+	if err != nil {
+		return err
+	}
+	if _, err := d.raw(ctx, "create", d.collectionPath("mcpservers"), payload, deploymentReadLimit); !errors.Is(err, ErrResourceConflict) {
+		return err
+	}
+	data, err := d.resource(ctx, "mcpservers", server.Metadata.Name)
+	if err != nil {
+		return err
+	}
+	var existing resourceObject
+	if json.Unmarshal(data, &existing) != nil || !d.validKMCPObject(existing, "MCPServer") ||
+		existing.Metadata.DeletionTimestamp != nil || existing.Metadata.Annotations[mcpServerAnnotation] != owner {
+		return ErrResourceConflict
+	}
+	updated, err := replaceSpecPreservingMetadata(data, server.Spec, mcpServerAnnotation, owner)
+	if err != nil {
+		return err
+	}
+	_, err = d.raw(ctx, "replace", d.collectionPath("mcpservers")+"/"+server.Metadata.Name, updated, deploymentReadLimit)
+	return err
+}
+
+func replaceSpecPreservingMetadata(current, spec []byte, annotationKey, annotationVal string) ([]byte, error) {
+	var item, metadata map[string]json.RawMessage
+	if err := json.Unmarshal(current, &item); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(item["metadata"], &metadata); err != nil {
+		return nil, err
+	}
+	annotations := map[string]string{}
+	if raw := metadata["annotations"]; len(raw) > 0 {
+		_ = json.Unmarshal(raw, &annotations)
+	}
+	annotations[annotationKey] = annotationVal
+	metadata["annotations"], _ = json.Marshal(annotations)
+	item["metadata"], _ = json.Marshal(metadata)
+	item["spec"] = spec
+	return json.Marshal(item)
+}
+
+// SyncConfigMap creates or updates a TriageLab-owned ConfigMap in the
+// configured namespace. Existing ConfigMaps not annotated as owned by
+// TriageLab are refused with ErrResourceConflict.
+func (d *DeploymentReader) SyncConfigMap(ctx context.Context, name string, values map[string]string) error {
+	if !resourceName.MatchString(name) {
+		return ErrResourceInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	obj := map[string]any{
+		"apiVersion": "v1",
+		"kind":       "ConfigMap",
+		"metadata": map[string]any{
+			"name":        name,
+			"namespace":   d.namespace,
+			"annotations": map[string]string{managedAnnotation: "triagelab"},
+		},
+		"data": values,
+	}
+	payload, err := json.Marshal(obj)
+	if err != nil {
+		return err
+	}
+	if _, err := d.raw(ctx, "create", d.coreCollectionPath("configmaps"), payload, deploymentReadLimit); !errors.Is(err, ErrResourceConflict) {
+		return err
+	}
+	data, err := d.read(ctx, d.coreCollectionPath("configmaps")+"/"+name, deploymentReadLimit)
+	if err != nil {
+		return err
+	}
+	var current map[string]json.RawMessage
+	var meta resourceMetadata
+	if json.Unmarshal(data, &current) != nil || json.Unmarshal(current["metadata"], &meta) != nil ||
+		meta.Namespace != d.namespace || meta.Name != name || meta.DeletionTimestamp != nil ||
+		meta.Annotations[managedAnnotation] != "triagelab" {
+		return ErrResourceConflict
+	}
+	encodedData, err := json.Marshal(values)
+	if err != nil {
+		return err
+	}
+	current["data"] = encodedData
+	updated, err := json.Marshal(current)
+	if err != nil {
+		return err
+	}
+	_, err = d.raw(ctx, "replace", d.coreCollectionPath("configmaps")+"/"+name, updated, deploymentReadLimit)
+	return err
 }
 
 type boundedDiagnostic struct{ data []byte }

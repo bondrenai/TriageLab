@@ -37,3 +37,13 @@ func (f RepositoryFilter) AcceptFile(name string) bool {
 
 // PotentialCredential uses the same credential shapes as local input screening.
 func PotentialCredential(data []byte) bool { return secretContent(data) }
+
+// Glob compiles one repository-relative pattern with the same syntax as the
+// include and exclude filters.
+func Glob(pattern string) (func(name string) bool, error) {
+	patterns, err := validateGlobPatterns("path", []string{pattern})
+	if err != nil {
+		return nil, err
+	}
+	return func(name string) bool { return matchesAnyGlob(patterns, name) }, nil
+}

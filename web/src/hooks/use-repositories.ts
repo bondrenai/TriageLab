@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { listRepositories, getRepositoryRefs, removeRepository, saveRepository } from "../lib/repositories";
+import { getRepositoryConfigMap, listRepositories, getRepositoryRefs, removeRepository, saveRepository } from "../lib/repositories";
 import { queryKeys } from "../lib/query-keys";
 
 export const useRepositories = (enabled: boolean) =>
@@ -7,6 +7,8 @@ export const useRepositories = (enabled: boolean) =>
 
 export const useRepositoryRefs = (id: string, enabled: boolean) =>
   useQuery({ queryKey: queryKeys.repositoryRefs(id), queryFn: ({ signal }) => getRepositoryRefs(id, signal), enabled, staleTime: 60_000, retry: false });
+
+export const useRepositoryConfigMap = () => useMutation({ mutationFn: getRepositoryConfigMap });
 
 export function useSaveRepository() {
   const client = useQueryClient();

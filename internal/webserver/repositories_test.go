@@ -14,14 +14,15 @@ import (
 	"testing"
 
 	"github.com/bondrenai/TriageLab/internal/auth"
+	"github.com/bondrenai/TriageLab/internal/casefile"
 	"github.com/bondrenai/TriageLab/internal/coderepo"
 	"github.com/bondrenai/TriageLab/internal/investigation"
 )
 
 // The HTTP tests observe the GitHub request boundary without network access.
 type repositoryRecorder struct {
-	refs    []string
-	fetches [][]coderepo.Selection
+	refs     []string
+	resolves [][]coderepo.Selection
 }
 
 func (r *repositoryRecorder) Refs(_ context.Context, e coderepo.Entry) (coderepo.Refs, error) {
@@ -29,9 +30,9 @@ func (r *repositoryRecorder) Refs(_ context.Context, e coderepo.Entry) (coderepo
 	return coderepo.Refs{DefaultBranch: "main", Tags: []string{"v2"}}, nil
 }
 
-func (r *repositoryRecorder) Fetch(_ context.Context, _ []coderepo.Entry, selections []coderepo.Selection) ([]coderepo.Snapshot, error) {
-	r.fetches = append(r.fetches, slices.Clone(selections))
-	return nil, errors.New("fixture stopped after snapshot request")
+func (r *repositoryRecorder) Resolve(_ context.Context, _ []coderepo.Entry, selections []coderepo.Selection) ([]casefile.Repository, error) {
+	r.resolves = append(r.resolves, slices.Clone(selections))
+	return nil, errors.New("fixture stopped after repository resolution")
 }
 
 func TestRepositoryRegistryAccessAndCredentials(t *testing.T) {
@@ -103,6 +104,10 @@ func TestRepositoryRegistryAccessAndCredentials(t *testing.T) {
 			t.Fatal("updated token in response")
 		}
 	}
+	w = request(s, "GET", endpoint+"/configmap", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"kind":"ConfigMap"`) || !strings.Contains(w.Body.String(), "example/checkout") || strings.Contains(w.Body.String(), secret) {
+		t.Fatalf("allowlist configmap: HTTP %d %s", w.Code, w.Body)
+	}
 	w = request(s, "PUT", item, strings.NewReader(`{"repository":"example/other"}`))
 	if w.Code != 400 {
 		t.Fatalf("repository identity changed: %d", w.Code)
@@ -138,7 +143,6 @@ func repositoryRunForm(t *testing.T, selections ...string) *http.Request {
 
 func TestRunRepositorySelectionScopesAndOptOut(t *testing.T) {
 	cfg := investigation.DefaultConfig()
-	cfg.RepositoryTemplate = "code-search"
 	backend := testBackend{call: func(context.Context, string, map[string]any) (map[string]any, error) {
 		return nil, errors.New("fixture stopped at sandbox creation")
 	}}
@@ -183,15 +187,15 @@ func TestRunRepositorySelectionScopesAndOptOut(t *testing.T) {
 	}
 	mcpRequireError(t, mcpCall(t, s.newMCPHandler(), mcpIdentity(auth.RoleUser), "start_investigation",
 		map[string]any{"description": "Checkout timed out", "repositories": []any{map[string]any{"id": id}}}), "validating")
-	if len(client.fetches) != 0 {
+	if len(client.resolves) != 0 {
 		t.Fatal("rejected launch contacted GitHub")
 	}
 
 	for _, check := range []struct {
 		fields   []string
-		template string
+		selected bool
 	}{
-		{nil, cfg.Template}, {[]string{"[]"}, cfg.Template}, {[]string{selected}, cfg.RepositoryTemplate},
+		{nil, false}, {[]string{"[]"}, false}, {[]string{selected}, true},
 	} {
 		w := submit(check.fields...)
 		var run struct{ ID string }
@@ -201,20 +205,16 @@ func TestRunRepositorySelectionScopesAndOptOut(t *testing.T) {
 		settleRun(t, s)
 		detail := requestAs(s, user, "GET", "/api/runs/"+run.ID, nil)
 		var saved investigation.Report
-		if detail.Code != 200 || json.Unmarshal(detail.Body.Bytes(), &saved) != nil || saved.SandboxTemplate != check.template {
-			t.Fatalf("saved run template: %d, %q, want %q", detail.Code, saved.SandboxTemplate, check.template)
+		if detail.Code != 200 || json.Unmarshal(detail.Body.Bytes(), &saved) != nil || saved.SandboxTemplate != cfg.Template {
+			t.Fatalf("saved run template: %d, %q, want %q", detail.Code, saved.SandboxTemplate, cfg.Template)
 		}
-		if check.template == cfg.Template {
-			if len(client.fetches) != 0 || len(saved.Case.Repositories) != 0 {
-				t.Fatal("opt-out fetched or recorded repository code")
+		if !check.selected {
+			if len(client.resolves) != 0 || len(saved.Case.Repositories) != 0 {
+				t.Fatal("opt-out resolved or recorded repository code")
 			}
-		} else if len(client.fetches) != 1 || !slices.Equal(client.fetches[0], []coderepo.Selection{{ID: id, Ref: "v2", Role: "Emits the error"}}) ||
+		} else if len(client.resolves) != 1 || !slices.Equal(client.resolves[0], []coderepo.Selection{{ID: id, Ref: "v2", Role: "Emits the error"}}) ||
 			len(saved.Case.Repositories) != 1 || saved.Case.Repositories[0].Repository != "example/checkout" {
-			t.Fatal("run selection did not reach its snapshot fetcher and report")
+			t.Fatal("run selection did not reach its repository resolver and report")
 		}
-	}
-	s.config.RepositoryTemplate = ""
-	if got := submit(selected); got.Code != 400 || len(client.fetches) != 1 {
-		t.Fatalf("disabled search accepted a repository: HTTP %d", got.Code)
 	}
 }

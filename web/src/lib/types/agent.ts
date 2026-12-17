@@ -12,12 +12,27 @@ export interface ModelDefinition {
   model: AgentModel;
 }
 
+export interface MCPDeploymentDefinition {
+  image: string;
+  transport?: "http" | "stdio";
+  port?: number;
+  path?: string;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  secret_refs?: string[];
+  config_map_refs?: string[];
+  timeout?: string;
+  memory?: string;
+}
+
 export interface MCPServerDefinition {
   name: string;
-  url: string;
-  protocol: string;
+  url?: string;
+  protocol?: string;
   secret_name?: string;
   secret_key?: string;
+  deployment?: MCPDeploymentDefinition;
   manual_tools?: string[];
 }
 
@@ -90,6 +105,7 @@ export interface Deployment {
   reason?: string;
   tools: DiscoveredTool[] | null;
   managed?: boolean;
+  deployed?: boolean;
   manual_tools?: string[];
 }
 

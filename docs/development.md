@@ -162,7 +162,7 @@ tag-only images. Additional sandbox templates — including
 decision, made either by manifest or through the workspace's Sandboxes and
 Egress editors. No destination is inferred from issue content.
 
-For manual runs with GitHub code access, build `deploy/code-search` and render a separate sandbox template with `triagelab manifest --repository-image IMAGE@sha256:DIGEST`. Run `make check-search-image` for the network-disabled, model-backed retrieval test. Run `TRIAGELAB_GITHUB_INTEGRATION=1 go test ./internal/coderepo -run TestPublicGitHubRepositoryIntegration -count=1` to check read-only anonymous intake against the public fixture. See the [repository search setup](../docs-site/src/content/docs/guides/repository-search.md).
+To deploy custom MCP servers or the built-in GitHub code-search server through kagent, install `kmcp` `v0.4.0` (`oci://ghcr.io/kagent-dev/kmcp/helm/kmcp-crds` and `oci://ghcr.io/kagent-dev/kmcp/helm/kmcp`), then render the code-search `MCPServer` + `RemoteMCPServer` with `triagelab manifest --code-search-image IMAGE@sha256:DIGEST` (or deploy custom MCP servers via `triagelab mcp-manifest` and the workspace's **MCP servers** tab). Run `TRIAGELAB_GITHUB_INTEGRATION=1 go test ./internal/coderepo -run TestPublicGitHubRepositoryIntegration -count=1` to check read-only anonymous intake against the public fixture. See the [repository search setup](../docs-site/src/content/docs/guides/repository-search.md).
 
 ## Run the genuine demonstration
 

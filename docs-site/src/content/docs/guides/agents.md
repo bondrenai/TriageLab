@@ -48,6 +48,13 @@ Give the kubeconfig identity a namespace Role with `list` on
 `--allow-resource-writes` and a dedicated identity with `list, get, create,
 update` on those resources plus `get, create` on `harnesses`.
 
+Two features need more access. For container-backed MCP servers, add `list` on
+`mcpservers` (`kagent.dev`), plus `get, create, update` to save them. To sync
+the code-search allowlist from **Repositories**, add `get, create, update` on
+`configmaps`. Anyone who can create an `MCPServer` can run a container in the
+namespace and read any Secret there by referencing it, so grant that only to a
+workspace whose admins may do both.
+
 Save writes the definition to Kubernetes and kagent reconciles it
 asynchronously. If a resource changes while you edit, reopen it before saving
 again. For a custom runtime image, TriageLab creates a Harness before updating

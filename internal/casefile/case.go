@@ -58,8 +58,11 @@ type Repository struct {
 	Commit        string `json:"commit,omitempty"`
 	WorkspacePath string `json:"workspace_path,omitempty"`
 	TreeSHA256    string `json:"tree_sha256,omitempty"`
-	FileCount     int    `json:"file_count"`
-	Skipped       int    `json:"skipped"`
+	FileCount     int    `json:"file_count,omitempty"`
+	Skipped       int    `json:"skipped,omitempty"`
+	Eligible      int    `json:"eligible,omitempty"`
+	Mode          string `json:"mode,omitempty"`
+	BundleBytes   int64  `json:"bundle_bytes,omitempty"`
 }
 
 // Connector is deliberately read-only; register future connectors explicitly.

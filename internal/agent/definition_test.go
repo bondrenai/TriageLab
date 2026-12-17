@@ -122,6 +122,108 @@ func TestOpenAIModelRendersRequestedAPIFormat(t *testing.T) {
 	}
 }
 
+func TestDeployedMCPServerRendersKMCPAndRemotePair(t *testing.T) {
+	image := "ghcr.io/example/code-search@sha256:" + strings.Repeat("b", 64)
+	data, err := RenderMCPServerDefinition("kagent", MCPServer{
+		Name: "code-search",
+		Deployment: &MCPDeployment{
+			Image:         image,
+			Transport:     "http",
+			Port:          8084,
+			Path:          "/mcp",
+			Command:       "/usr/local/bin/triagelab",
+			Args:          []string{"code-search-mcp", "--listen", ":8084"},
+			Env:           map[string]string{"CACHE_DIR": "/tmp/cache"},
+			SecretRefs:    []string{"github-token"},
+			ConfigMapRefs: []string{"triagelab-code-search-repos"},
+			Timeout:       "45s",
+			Memory:        "2Gi",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bundle struct {
+		Kind  string
+		Items []struct {
+			APIVersion string
+			Kind       string
+			Metadata   map[string]string
+			Spec       map[string]any
+		}
+	}
+	if err := json.Unmarshal(data, &bundle); err != nil {
+		t.Fatal(err)
+	}
+	if bundle.Kind != "List" || len(bundle.Items) != 2 {
+		t.Fatalf("unexpected bundle: %s", data)
+	}
+	mcp, remote := bundle.Items[0], bundle.Items[1]
+	if mcp.APIVersion != "kagent.dev/v1alpha1" || mcp.Kind != "MCPServer" || mcp.Metadata["name"] != "code-search" || mcp.Spec["transportType"] != "http" {
+		t.Fatalf("unexpected MCPServer: %+v", mcp)
+	}
+	dep := mcp.Spec["deployment"].(map[string]any)
+	if dep["image"] != image || dep["port"] != float64(8084) || dep["cmd"] != "/usr/local/bin/triagelab" {
+		t.Fatalf("unexpected deployment spec: %+v", dep)
+	}
+	if limits := dep["resources"].(map[string]any)["limits"].(map[string]any); limits["memory"] != "2Gi" {
+		t.Fatalf("unexpected limits: %+v", limits)
+	}
+	httpTransport := mcp.Spec["httpTransport"].(map[string]any)
+	if httpTransport["targetPort"] != float64(8084) || httpTransport["path"] != "/mcp" {
+		t.Fatalf("unexpected httpTransport: %+v", httpTransport)
+	}
+	if remote.APIVersion != "api.kagent.dev/v1alpha3" || remote.Kind != "RemoteMCPServer" ||
+		remote.Spec["url"] != "http://code-search.kagent.svc.cluster.local:8084/mcp" || remote.Spec["protocol"] != "STREAMABLE_HTTP" || remote.Spec["timeout"] != "45s" {
+		t.Fatalf("unexpected RemoteMCPServer: %+v", remote)
+	}
+
+	// Stdio deployment emits stdioTransport and pairs with /mcp on the kmcp Service.
+	stdioData, err := RenderMCPServerDefinition("kagent", MCPServer{
+		Name: "custom-stdio",
+		Deployment: &MCPDeployment{
+			Image:     image,
+			Transport: "stdio",
+			Command:   "/app/mcp",
+			Args:      []string{"--stdio"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(stdioData), `"transportType": "stdio"`) ||
+		!strings.Contains(string(stdioData), `"stdioTransport": {}`) ||
+		!strings.Contains(string(stdioData), `"memory": "512Mi"`) ||
+		!strings.Contains(string(stdioData), `"http://custom-stdio.kagent.svc.cluster.local:3000/mcp"`) {
+		t.Fatalf("unexpected stdio MCPServer manifest: %s", stdioData)
+	}
+}
+
+func TestDeployedMCPServerRejectsInvalidConfig(t *testing.T) {
+	image := "ghcr.io/example/mcp@sha256:" + strings.Repeat("c", 64)
+	for name, server := range map[string]MCPServer{
+		"both url and deployment": {Name: "both", URL: "https://tools.example/mcp", Deployment: &MCPDeployment{Image: image}},
+		"unpinned image":          {Name: "unpinned", Deployment: &MCPDeployment{Image: "ghcr.io/example/mcp:latest"}},
+		"stdio without command":   {Name: "stdio-nocmd", Deployment: &MCPDeployment{Image: image, Transport: "stdio"}},
+		"stdio with path":         {Name: "stdio-path", Deployment: &MCPDeployment{Image: image, Transport: "stdio", Command: "/bin/mcp", Path: "/mcp"}},
+		"bad transport":           {Name: "bad-t", Deployment: &MCPDeployment{Image: image, Transport: "grpc"}},
+		"bad port":                {Name: "bad-port", Deployment: &MCPDeployment{Image: image, Port: 70000}},
+		"bad http path":           {Name: "bad-path", Deployment: &MCPDeployment{Image: image, Path: "mcp"}},
+		"bad env name":            {Name: "bad-env", Deployment: &MCPDeployment{Image: image, Env: map[string]string{"1BAD": "x"}}},
+		"duplicate secret ref":    {Name: "dup-sec", Deployment: &MCPDeployment{Image: image, SecretRefs: []string{"s", "s"}}},
+		"dotted name":             {Name: "my.mcp", Deployment: &MCPDeployment{Image: image}},
+		"memory below request":    {Name: "small-mem", Deployment: &MCPDeployment{Image: image, Memory: "100Mi"}},
+		"memory without unit":     {Name: "bad-mem", Deployment: &MCPDeployment{Image: image, Memory: "2000"}},
+		"bad timeout":             {Name: "bad-to", Deployment: &MCPDeployment{Image: image, Timeout: "20m"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := RenderMCPServerDefinition("kagent", server); err == nil {
+				t.Fatalf("invalid deployed MCPServer %q accepted", name)
+			}
+		})
+	}
+}
+
 func TestModelRejectsAPIFormatItCannotRender(t *testing.T) {
 	for name, model := range map[string]string{
 		"other provider": `{"provider":"Anthropic","name":"example","api_format":"responses"}`,

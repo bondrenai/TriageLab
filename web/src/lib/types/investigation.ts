@@ -3,7 +3,6 @@ import type { TicketSource } from "./ticket";
 export interface Settings {
   agent: string;
   sandbox_template?: string;
-  repository_template?: string;
   namespace: string;
   run_namespaces?: string[];
   manual_agents: string[];

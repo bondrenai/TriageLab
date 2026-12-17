@@ -154,6 +154,76 @@ func TestStandaloneResourcePreviews(t *testing.T) {
 			}
 		})
 	}
+	w := request(s, "POST", "/api/mcp-servers/manifest", strings.NewReader(`{"name":"code-search","deployment":{"image":"ghcr.io/example/mcp@sha256:`+strings.Repeat("a", 64)+`","port":8084,"path":"/mcp"}}`))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"kind":"MCPServer"`) ||
+		!strings.Contains(w.Body.String(), `"apiVersion":"kagent.dev/v1alpha1"`) ||
+		!strings.Contains(w.Body.String(), `"http://code-search.investigations.svc.cluster.local:8084/mcp"`) {
+		t.Fatalf("deployed MCP server preview failed: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestDeployedMCPServerSaveAndMergedStatus(t *testing.T) {
+	s := newTestServer(t, nil)
+	s.config.Namespace = "kagent"
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	logFile := filepath.Join(dir, "calls.log")
+	t.Setenv("TRIAGELAB_TEST_LOG", logFile)
+	command := `#!/bin/sh
+set -eu
+verb="$5"
+path="$7"
+printf '%s %s\n' "$verb" "$path" >> "$TRIAGELAB_TEST_LOG"
+case "$verb $path" in
+  'get /apis/api.kagent.dev/v1alpha3/namespaces/kagent/remotemcpservers/code-search')
+    printf 'Error from server (NotFound): not found\n' >&2; exit 1
+    ;;
+  'create /apis/kagent.dev/v1alpha1/namespaces/kagent/mcpservers')
+    cat
+    ;;
+  'create /apis/api.kagent.dev/v1alpha3/namespaces/kagent/remotemcpservers')
+    cat | sed 's/"metadata":{/"metadata":{"uid":"u1","generation":1,/'
+    ;;
+  'get /apis/api.kagent.dev/v1alpha3/namespaces/kagent/remotemcpservers?limit=100')
+    cat <<'JSON'
+{"items":[{"metadata":{"name":"code-search","namespace":"kagent","generation":1},"status":{"observedGeneration":1,"conditions":[{"type":"Accepted","status":"True","reason":"DiscoverySucceeded","observedGeneration":1}],"discoveredTools":[{"name":"search_code","description":"Search code"}]}}]}
+JSON
+    ;;
+  'get /apis/kagent.dev/v1alpha1/namespaces/kagent/mcpservers?limit=100')
+    cat <<'JSON'
+{"items":[{"metadata":{"name":"code-search","namespace":"kagent","generation":1},"status":{"observedGeneration":1,"conditions":[{"type":"Accepted","status":"True","observedGeneration":1},{"type":"ResolvedRefs","status":"True","observedGeneration":1},{"type":"Programmed","status":"True","observedGeneration":1},{"type":"Ready","status":"False","reason":"PodsNotReady","observedGeneration":1}]}}]}
+JSON
+    ;;
+  *) printf 'unexpected: %s %s\n' "$verb" "$path" >&2; exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(command), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EnableDeploymentStatus("/explicit/reader", "disposable"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EnableResourceWrites(); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"name":"code-search","deployment":{"image":"ghcr.io/example/mcp@sha256:` + strings.Repeat("d", 64) + `","port":8084,"path":"/mcp"}}`
+	w := request(s, "POST", "/api/mcp-servers/definition", strings.NewReader(body))
+	if w.Code != 200 {
+		t.Fatalf("save deployed MCP server: %d %s", w.Code, w.Body)
+	}
+	logged, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(logged), "create /apis/kagent.dev/v1alpha1/namespaces/kagent/mcpservers") ||
+		!strings.Contains(string(logged), "create /apis/api.kagent.dev/v1alpha3/namespaces/kagent/remotemcpservers") {
+		t.Fatalf("expected MCPServer + RemoteMCPServer creation, got:\n%s", logged)
+	}
+	w = request(s, "GET", "/api/mcp-servers/status", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"deployed":true`) ||
+		!strings.Contains(w.Body.String(), `"state":"attention"`) || !strings.Contains(w.Body.String(), `"reason":"PodsNotReady"`) {
+		t.Fatalf("expected merged MCPServer workload status: %d %s", w.Code, w.Body)
+	}
 }
 
 func TestManualRunUsesOnlyAnAllowedAgent(t *testing.T) {

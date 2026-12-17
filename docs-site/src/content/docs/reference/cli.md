@@ -143,7 +143,8 @@ triagelab manifest [options]
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--repository-image` | (none) | digest-pinned hybrid search image for the optional triagelab-code-search sandbox template |
+| `--code-search-image` | (none) | digest-pinned TriageLab image for the optional triagelab-code-search MCPServer and RemoteMCPServer |
+| `--code-search-secret` | (none) | Kubernetes Secret whose keys become the code-search server's environment variables, for private repositories |
 | `--workload-image` | (none) | digest-pinned replacement tools image |
 
 ## agent-manifest
@@ -158,6 +159,34 @@ triagelab agent-manifest [options]
 | --- | --- | --- |
 | `--definition` | (none) | local agent definition JSON file |
 | `--namespace` | kagent | kagent namespace |
+
+## mcp-manifest
+
+Render a standalone RemoteMCPServer or kmcp MCPServer + RemoteMCPServer pair from a JSON definition file.
+
+```text
+triagelab mcp-manifest [options]
+```
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--definition` | (none) | local MCP server definition JSON file |
+| `--namespace` | kagent | kagent namespace |
+
+## code-search-mcp
+
+Run the read-only GitHub repository code-search MCP server over Streamable HTTP for deployment via kmcp MCPServer.
+
+```text
+triagelab code-search-mcp [options]
+```
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--cache` | /tmp/triagelab-code-search | private cache directory for verified commit bundles |
+| `--config` | /configmaps/triagelab-code-search-repos/repositories.json | repository allowlist JSON file |
+| `--listen` | :8084 | HTTP listen address for the code-search MCP server |
+| `--path` | /mcp | Streamable HTTP MCP endpoint path |
 
 ## user
 

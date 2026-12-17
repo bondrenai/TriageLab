@@ -17,6 +17,7 @@ import (
 
 	"github.com/bondrenai/TriageLab/internal/agent"
 	"github.com/bondrenai/TriageLab/internal/auth"
+	"github.com/bondrenai/TriageLab/internal/codesearch"
 	"github.com/bondrenai/TriageLab/internal/gitops"
 	"github.com/bondrenai/TriageLab/internal/investigation"
 	"github.com/bondrenai/TriageLab/internal/kagent"
@@ -127,14 +128,32 @@ func registerRunFlags(flags *flag.FlagSet, command string) *runOptions {
 }
 
 type manifestOptions struct {
-	workloadImage string
-	searchImage   string
+	workloadImage    string
+	codeSearchImage  string
+	codeSearchSecret string
 }
 
 func registerManifestFlags(flags *flag.FlagSet) *manifestOptions {
 	opts := &manifestOptions{}
-	flags.StringVar(&opts.searchImage, "repository-image", "", "digest-pinned hybrid search image for the optional triagelab-code-search sandbox template")
+	flags.StringVar(&opts.codeSearchImage, "code-search-image", "", "digest-pinned TriageLab image for the optional triagelab-code-search MCPServer and RemoteMCPServer")
+	flags.StringVar(&opts.codeSearchSecret, "code-search-secret", "", "Kubernetes Secret whose keys become the code-search server's environment variables, for private repositories")
 	flags.StringVar(&opts.workloadImage, "workload-image", "", "digest-pinned replacement tools image")
+	return opts
+}
+
+type codeSearchMCPOptions struct {
+	configPath string
+	listen     string
+	mcpPath    string
+	cacheDir   string
+}
+
+func registerCodeSearchMCPFlags(flags *flag.FlagSet) *codeSearchMCPOptions {
+	opts := &codeSearchMCPOptions{}
+	flags.StringVar(&opts.configPath, "config", "/configmaps/triagelab-code-search-repos/repositories.json", "repository allowlist JSON file")
+	flags.StringVar(&opts.listen, "listen", ":8084", "HTTP listen address for the code-search MCP server")
+	flags.StringVar(&opts.mcpPath, "path", "/mcp", "Streamable HTTP MCP endpoint path")
+	flags.StringVar(&opts.cacheDir, "cache", "/tmp/triagelab-code-search", "private cache directory for verified commit bundles")
 	return opts
 }
 
@@ -146,6 +165,13 @@ type agentManifestOptions struct {
 func registerAgentManifestFlags(flags *flag.FlagSet) *agentManifestOptions {
 	opts := &agentManifestOptions{}
 	flags.StringVar(&opts.definition, "definition", "", "local agent definition JSON file")
+	flags.StringVar(&opts.namespace, "namespace", investigation.DefaultConfig().Namespace, "kagent namespace")
+	return opts
+}
+
+func registerMCPManifestFlags(flags *flag.FlagSet) *agentManifestOptions {
+	opts := &agentManifestOptions{}
+	flags.StringVar(&opts.definition, "definition", "", "local MCP server definition JSON file")
 	flags.StringVar(&opts.namespace, "namespace", investigation.DefaultConfig().Namespace, "kagent namespace")
 	return opts
 }
@@ -178,7 +204,7 @@ func main() {
 
 func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode int) {
 	if len(args) == 0 {
-		fmt.Fprintln(errout, "Usage: triagelab <investigate|pause|resume|close|serve|doctor|cleanup|manifest|agent-manifest|user|docs|version> [options]")
+		fmt.Fprintln(errout, "Usage: triagelab <investigate|pause|resume|close|serve|doctor|cleanup|manifest|agent-manifest|mcp-manifest|code-search-mcp|user|docs|version> [options]")
 		return 2
 	}
 	command, args := args[0], args[1:]
@@ -196,7 +222,7 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 		if !parseFlags(flags, args, errout) {
 			return 2
 		}
-		data, err := agent.Manifest(manifestOpts.workloadImage, manifestOpts.searchImage)
+		data, err := agent.Manifest(manifestOpts.workloadImage, manifestOpts.codeSearchImage, manifestOpts.codeSearchSecret)
 		if err != nil {
 			fmt.Fprintln(errout, err)
 			return 2
@@ -230,6 +256,52 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 		}
 		if _, err := fmt.Fprintln(out, string(data)); err != nil {
 			fmt.Fprintln(errout, "Could not write agent manifest")
+			return 4
+		}
+		return 0
+	case "mcp-manifest":
+		mcpOpts := registerMCPManifestFlags(flags)
+		if err := flags.Parse(args); err != nil {
+			return 2
+		}
+		if mcpOpts.definition == "" || flags.NArg() != 0 {
+			fmt.Fprintln(errout, "Use mcp-manifest --definition FILE [--namespace NAMESPACE]")
+			return 2
+		}
+		f, err := os.Open(mcpOpts.definition)
+		if err != nil {
+			fmt.Fprintln(errout, err)
+			return 2
+		}
+		defer f.Close()
+		definition, err := agent.DecodeDefinition[agent.MCPServer](f)
+		if err != nil {
+			fmt.Fprintln(errout, err)
+			return 2
+		}
+		data, err := agent.RenderMCPServerDefinition(mcpOpts.namespace, definition)
+		if err != nil {
+			fmt.Fprintln(errout, err)
+			return 2
+		}
+		if _, err := fmt.Fprintln(out, string(data)); err != nil {
+			fmt.Fprintln(errout, "Could not write MCP server manifest")
+			return 4
+		}
+		return 0
+	case "code-search-mcp":
+		csOpts := registerCodeSearchMCPFlags(flags)
+		if !parseFlags(flags, args, errout) {
+			return 2
+		}
+		srv, err := codesearch.NewServer(csOpts.configPath, csOpts.cacheDir, nil)
+		if err != nil {
+			fmt.Fprintln(errout, err)
+			return 2
+		}
+		fmt.Fprintf(out, "TriageLab code-search MCP listening on %s%s\n", csOpts.listen, csOpts.mcpPath)
+		if err := srv.ListenAndServe(ctx, csOpts.listen, csOpts.mcpPath); err != nil {
+			fmt.Fprintln(errout, err)
 			return 4
 		}
 		return 0

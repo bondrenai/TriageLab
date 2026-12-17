@@ -1,7 +1,6 @@
 package investigation
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -9,17 +8,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/bondrenai/TriageLab/internal/agent"
 	"github.com/bondrenai/TriageLab/internal/casefile"
 	"github.com/bondrenai/TriageLab/internal/coderepo"
 	"github.com/bondrenai/TriageLab/internal/kagent"
 )
 
-type SnapshotFetcher interface {
-	Fetch(context.Context, []coderepo.Entry, []coderepo.Selection) ([]coderepo.Snapshot, error)
+type RepositoryResolver interface {
+	Resolve(context.Context, []coderepo.Entry, []coderepo.Selection) ([]casefile.Repository, error)
 }
 
 // RepositoryPlan binds user selections at intake and rechecks the private
@@ -27,23 +27,15 @@ type SnapshotFetcher interface {
 type RepositoryPlan struct {
 	root       string
 	selections []coderepo.Selection
-	fetcher    SnapshotFetcher
+	resolver   RepositoryResolver
 }
 
-// SelectRepositories annotates the queued case and selects the operator's search
-// template. The empty selection does not access the registry or GitHub.
-func SelectRepositories(c *casefile.Case, config *Config, output string, selections []coderepo.Selection, fetcher SnapshotFetcher) (*RepositoryPlan, error) {
+// SelectRepositories validates repository selections against the workspace
+// registry and annotates the queued case without altering the run's sandbox
+// template. The empty selection touches neither the registry nor GitHub.
+func SelectRepositories(c *casefile.Case, output string, selections []coderepo.Selection, resolver RepositoryResolver) (*RepositoryPlan, error) {
 	if len(selections) == 0 {
 		return nil, nil
-	}
-	if config.RepositoryTemplate == "" {
-		return nil, errors.New("configure repository_template to enable built-in code search")
-	}
-	for _, file := range c.Attachments {
-		first, _, _ := strings.Cut(file.Path, "/")
-		if first == "repos" || first == ".triagelab" {
-			return nil, errors.New("repos and .triagelab are reserved paths for repository-enabled runs")
-		}
 	}
 	root := filepath.Join(output, ".repos")
 	entries, err := coderepo.Load(root)
@@ -56,16 +48,19 @@ func SelectRepositories(c *casefile.Case, config *Config, output string, selecti
 	for _, selection := range selections {
 		for _, entry := range entries {
 			if entry.ID == selection.ID {
-				c.Repositories = append(c.Repositories, casefile.Repository{Repository: entry.Repository.Repository, Ref: selection.Ref, Role: selection.Role})
+				c.Repositories = append(c.Repositories, casefile.Repository{
+					Repository: entry.Repository.Repository,
+					Ref:        selection.Ref,
+					Role:       selection.Role,
+				})
 				break
 			}
 		}
 	}
-	config.Template = config.RepositoryTemplate
-	return &RepositoryPlan{root: root, selections: selections, fetcher: fetcher}, nil
+	return &RepositoryPlan{root: root, selections: selections, resolver: resolver}, nil
 }
 
-func (i *Investigator) fetchRepositories(ctx context.Context, planned []casefile.Repository) ([]coderepo.Snapshot, error) {
+func (i *Investigator) resolveRepositories(ctx context.Context, planned []casefile.Repository) ([]casefile.Repository, error) {
 	p := i.RepositoryPlan
 	entries, err := coderepo.Load(p.root)
 	if err != nil {
@@ -92,7 +87,7 @@ func (i *Investigator) fetchRepositories(ctx context.Context, planned []casefile
 			break
 		}
 	}
-	return p.fetcher.Fetch(ctx, entries, p.selections)
+	return p.resolver.Resolve(ctx, entries, p.selections)
 }
 
 func (i *Investigator) uploadFile(ctx context.Context, sandbox, filename string, data []byte, mode int) error {
@@ -108,49 +103,49 @@ func (i *Investigator) uploadFile(ctx context.Context, sandbox, filename string,
 	return nil
 }
 
-func (i *Investigator) stageRepositories(ctx context.Context, sandbox string, snapshots []coderepo.Snapshot) error {
-	if len(snapshots) == 0 {
-		return nil
-	}
-	type manifestFile struct {
-		Path   string `json:"path"`
-		SHA256 string `json:"sha256"`
-	}
-	type manifestRepo struct {
-		Repository string         `json:"repository"`
-		Commit     string         `json:"commit"`
-		Files      []manifestFile `json:"files"`
-	}
-	manifest := struct {
-		Repositories []manifestRepo `json:"repositories"`
-	}{}
-	for _, snapshot := range snapshots {
-		meta := snapshot.Metadata
-		entry := manifestRepo{Repository: meta.Repository, Commit: meta.Commit, Files: []manifestFile{}}
-		for _, file := range snapshot.Files {
-			if err := i.uploadFile(ctx, sandbox, path.Join(meta.WorkspacePath, file.Path), file.Content, 0444); err != nil {
-				return err
-			}
-			entry.Files = append(entry.Files, manifestFile{file.Path, file.SHA256})
+// checkCodeScope refuses a run that got code from a repository its user did not
+// select. The code-search server answers for every registered repository, so
+// this is where a run's own selection is enforced. A refused call is harmless.
+func checkCodeScope(calls []kagent.ToolCall, selected []casefile.Repository) error {
+	for _, call := range calls {
+		if call.Pending || !slices.Contains(agent.CodeSearchTools(), call.Name) {
+			continue
 		}
-		manifest.Repositories = append(manifest.Repositories, entry)
+		if _, failed := call.Response["error"]; failed {
+			continue
+		}
+		var answer struct {
+			Repository string `json:"repository"`
+		}
+		if !decodeOutput(call.Response["output"], &answer) || answer.Repository == "" {
+			answer.Repository = strings.TrimSpace(str(call.Args["repository"]))
+		}
+		if !slices.ContainsFunc(selected, func(r casefile.Repository) bool { return strings.EqualFold(r.Repository, answer.Repository) }) {
+			return errors.New("investigator read code from a repository that was not selected for this run")
+		}
 	}
-	// Keep even long HTML-like filenames within the helper's manifest byte limit.
-	var body bytes.Buffer
-	enc := json.NewEncoder(&body)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(manifest); err != nil {
-		return err
-	}
-	return i.uploadFile(ctx, sandbox, "/data/workspace/.triagelab/repositories.json", body.Bytes(), 0444)
+	return nil
 }
 
-// A guest can create aliases to source files. On repository-enabled runs,
-// summarize every direct file read. Commands, process output and the model's
-// own interpretation are still evidence and may independently quote source.
-func summarizeFileReads(calls []kagent.ToolCall) {
+// decodeOutput reads a tool's structured output, or its JSON text.
+func decodeOutput(output, into any) bool {
+	text, ok := output.(string)
+	if !ok {
+		encoded, err := json.Marshal(output)
+		if err != nil {
+			return false
+		}
+		text = string(encoded)
+	}
+	return json.Unmarshal([]byte(text), into) == nil
+}
+
+// On repository-enabled runs, summarize direct source-file read tool responses
+// so private source bodies are not copied verbatim into saved JSON reports. A
+// code search keeps where it looked and what it found, without the excerpts.
+func summarizeCodeReads(calls []kagent.ToolCall) {
 	for index, call := range calls {
-		if call.Name != "read_sandbox_file" || call.Pending || call.Response == nil {
+		if call.Pending || call.Response == nil || !slices.Contains([]string{"read_code", "read_sandbox_file", "search_code"}, call.Name) {
 			continue
 		}
 		body, err := json.Marshal(call.Response)
@@ -159,6 +154,41 @@ func summarizeFileReads(calls []kagent.ToolCall) {
 			continue
 		}
 		hash := sha256.Sum256(body)
-		calls[index].Response = map[string]any{"omitted": true, "response_bytes": len(body), "response_sha256": hex.EncodeToString(hash[:])}
+		summary := map[string]any{"omitted": true, "response_bytes": len(body), "response_sha256": hex.EncodeToString(hash[:])}
+		if call.Name == "search_code" {
+			if found := searchLocations(call.Response["output"]); found != nil {
+				summary["output"] = found
+			}
+		}
+		calls[index].Response = summary
 	}
+}
+
+// searchLocations copies only the known, text-free fields of a search result.
+// Any other shape yields nil and is reported by its digest alone.
+func searchLocations(output any) any {
+	type hit struct {
+		Path      string `json:"path"`
+		StartLine int    `json:"start_line"`
+		EndLine   int    `json:"end_line"`
+		Matched   string `json:"matched"`
+	}
+	var result struct {
+		Repository    string `json:"repository"`
+		Commit        string `json:"commit"`
+		Mode          string `json:"mode"`
+		Coverage      string `json:"coverage"`
+		IndexedFiles  int    `json:"indexed_files"`
+		EligibleFiles int    `json:"eligible_files"`
+		Results       []struct {
+			Query        string `json:"query"`
+			TotalMatches *int   `json:"total_matches,omitempty"`
+			Truncated    bool   `json:"truncated,omitempty"`
+			Hits         []hit  `json:"hits"`
+		} `json:"results"`
+	}
+	if !decodeOutput(output, &result) || result.Results == nil {
+		return nil
+	}
+	return result
 }

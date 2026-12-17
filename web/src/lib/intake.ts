@@ -37,7 +37,7 @@ export function newRunRequest(input: NewRunInput) {
   }
   const headers: Record<string, string> = {};
   if (input.agent) headers["X-TriageLab-Agent"] = input.agent;
-  if (input.sandbox && !input.repositories?.length) headers["X-TriageLab-Sandbox"] = input.sandbox;
+  if (input.sandbox) headers["X-TriageLab-Sandbox"] = input.sandbox;
   if (input.namespace) headers["X-TriageLab-Namespace"] = input.namespace;
   return { method: "POST", body, headers };
 }

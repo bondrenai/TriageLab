@@ -488,7 +488,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/settings" && r.Method == http.MethodGet {
-		jsonResponse(w, http.StatusOK, map[string]any{"agent": s.config.Agent, "sandbox_template": s.config.Template, "repository_template": s.config.RepositoryTemplate, "namespace": s.config.Namespace, "run_namespaces": s.runNamespaceNames(), "resource_writes": s.resourceWrites, "manual_agents": s.manualAgentNames(), "max_file_bytes": casefile.MaxFileBytes, "max_total_bytes": casefile.MaxTotalBytes, "max_files": casefile.MaxFiles, "max_description_bytes": casefile.MaxDescriptionBytes, "max_experiments": s.config.MaxExperiments, "timeout_seconds": s.config.InvestigationTimeout, "max_queued_runs": s.config.MaxQueuedRuns})
+		jsonResponse(w, http.StatusOK, map[string]any{"agent": s.config.Agent, "sandbox_template": s.config.Template, "namespace": s.config.Namespace, "run_namespaces": s.runNamespaceNames(), "resource_writes": s.resourceWrites, "manual_agents": s.manualAgentNames(), "max_file_bytes": casefile.MaxFileBytes, "max_total_bytes": casefile.MaxTotalBytes, "max_files": casefile.MaxFiles, "max_description_bytes": casefile.MaxDescriptionBytes, "max_experiments": s.config.MaxExperiments, "timeout_seconds": s.config.InvestigationTimeout, "max_queued_runs": s.config.MaxQueuedRuns})
 		return
 	}
 	if r.URL.Path == "/api/runs" {
@@ -994,25 +994,19 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "Repository selection requires an interactive workspace account")
 		return
 	}
-	if len(selections) > 0 && sandbox != "" && sandbox != config.RepositoryTemplate {
-		fail(w, 400, "Select the repository search sandbox for repository-enabled runs")
+	config.Template, err = s.selectSandbox(r.Context(), sandbox, namespace)
+	if err != nil {
+		switch {
+		case errors.Is(err, errSandboxForbidden):
+			fail(w, http.StatusForbidden, err.Error())
+		case errors.Is(err, kagent.ErrResourceNotFound):
+			fail(w, http.StatusBadRequest, "Choose a saved sandbox template or the workspace default.")
+		default:
+			fail(w, http.StatusBadRequest, "Could not verify the selected sandbox template. Check the sandbox picker or Deployment status.")
+		}
 		return
 	}
-	if len(selections) == 0 {
-		config.Template, err = s.selectSandbox(r.Context(), sandbox, namespace)
-		if err != nil {
-			switch {
-			case errors.Is(err, errSandboxForbidden):
-				fail(w, http.StatusForbidden, err.Error())
-			case errors.Is(err, kagent.ErrResourceNotFound):
-				fail(w, http.StatusBadRequest, "Choose a saved sandbox template or the workspace default.")
-			default:
-				fail(w, http.StatusBadRequest, "Could not verify the selected sandbox template. Check the sandbox picker or Deployment status.")
-			}
-			return
-		}
-	}
-	plan, err := investigation.SelectRepositories(&c, &config, s.directory, selections, s.repoClient)
+	plan, err := investigation.SelectRepositories(&c, s.directory, selections, s.repoClient)
 	if err != nil {
 		fail(w, 400, err.Error())
 		return
