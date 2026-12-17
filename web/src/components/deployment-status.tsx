@@ -13,6 +13,8 @@ function reasonLabel(reason: string) {
   if (reason === "ActorTemplatePending") return "Preparing the agent runtime";
   if (reason === "ActorTemplateRetrying") return "Retrying agent runtime preparation";
   if (reason === "DiscoveryDisabled") return "Automatic tool discovery is disabled for this server";
+  if (reason === "PodsNotReady") return "MCP server pods are not ready";
+  if (reason === "ImageNotFound") return "MCP server container image could not be pulled";
   return reason.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
 }
 
@@ -38,7 +40,11 @@ export function DeploymentPanel({ status, resource, previewed, onEdit, editing }
             const [label, hue] = stateLabels[item.state];
             const accepted = item.state === "ready" && (resource === "models" || resource === "mcp-servers") && item.tools === null;
             return <li key={item.name}>
-              <div className="agent-deployment-title"><code>{item.name}</code><Stamp hue={hue}>{accepted ? "Accepted" : label}</Stamp></div>
+              <div className="agent-deployment-title">
+                <code>{item.name}</code>
+                {item.deployed && <Stamp hue="gray">MCPServer</Stamp>}
+                <Stamp hue={hue}>{accepted ? "Accepted" : label}</Stamp>
+              </div>
               {item.managed && item.state !== "deleting" && onEdit && <Button type="button" variant="ghost" disabled={editing}
                 aria-label={`Edit ${item.name}`} onClick={() => onEdit(item.name)}>Edit</Button>}
               {item.reason && <p className="field-help">{reasonLabel(item.reason)}</p>}

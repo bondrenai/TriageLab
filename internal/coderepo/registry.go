@@ -21,10 +21,18 @@ import (
 
 const (
 	MaxSelections = 8
-	MaxFiles      = 200
-	MaxBytes      = 8 << 20
-	MaxFileBytes  = 256 << 10
-	registryBytes = 128 << 10
+	// A sampled repository keeps a ranked subset in memory.
+	MaxFiles     = 200
+	MaxBytes     = 8 << 20
+	MaxFileBytes = 256 << 10
+	// A whole repository streams every eligible file into a bundle on disk.
+	// Past these bounds it falls back to the sample.
+	MaxRepositoryFiles = 24000
+	MaxRepositoryBytes = 320 << 20
+	registryBytes      = 128 << 10
+	// BundlePart is the most one sandbox file write accepts. A whole
+	// repository travels in parts of this size.
+	BundlePart = 1 << 20
 )
 
 var (
@@ -32,6 +40,11 @@ var (
 	ownerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
 	repoPattern  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 	envPattern   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+	// DefaultConfigMapName is the Kubernetes ConfigMap synced by TriageLab for
+	// the deployed code-search MCPServer allowlist.
+	DefaultConfigMapName = "triagelab-code-search-repos"
+	// DefaultConfigMapKey is the key inside DefaultConfigMapName.
+	DefaultConfigMapKey = "repositories.json"
 )
 
 // Repository is the server-side configuration without a stored credential.
@@ -43,6 +56,9 @@ type Repository struct {
 	Include        []string `json:"include,omitempty"`
 	Exclude        []string `json:"exclude,omitempty"`
 	TokenEnv       string   `json:"token_env,omitempty"`
+	// SecretName optionally names a Kubernetes Secret containing TokenEnv for
+	// the in-cluster code-search MCPServer. Never serialized with raw secrets.
+	SecretName string `json:"secret_name,omitempty"`
 }
 
 // Entry is the private registry representation. Never use it as an API response.
@@ -55,6 +71,9 @@ type Selection struct {
 	ID   string `json:"id"`
 	Ref  string `json:"ref,omitempty"`
 	Role string `json:"role,omitempty"`
+	// Hint ranks paths locally. TriageLab derives it from the case description
+	// and the role; it is never read from input nor sent to GitHub.
+	Hint string `json:"-"`
 }
 
 func NewID() (string, error) {
@@ -80,6 +99,35 @@ func validRepository(s string) bool {
 
 func validToken(s string) bool {
 	return len(s) <= 4096 && strings.IndexFunc(s, func(r rune) bool { return r < '!' || r > '~' }) == -1
+}
+
+var kubeLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+
+func validKubeName(name string) bool {
+	if len(name) == 0 || len(name) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if len(label) > 63 || !kubeLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
+// AllowlistJSON encodes the non-secret repository allowlist for the
+// triagelab-code-search MCP server ConfigMap.
+func AllowlistJSON(entries []Entry) ([]byte, error) {
+	if err := ValidateEntries(entries); err != nil {
+		return nil, err
+	}
+	repos := make([]Repository, 0, len(entries))
+	for _, entry := range entries {
+		repos = append(repos, entry.Repository)
+	}
+	return json.MarshalIndent(struct {
+		Repositories []Repository `json:"repositories"`
+	}{Repositories: repos}, "", "  ")
 }
 
 // Credential resolves only the credential explicitly configured for this entry.
@@ -113,6 +161,9 @@ func ValidateEntries(entries []Entry) error {
 		ids[e.ID], repos[name] = true, true
 		if !validRole(e.DefaultRole) || !validToken(e.Token) || (e.TokenEnv != "" && (e.Token != "" || !envPattern.MatchString(e.TokenEnv))) {
 			return errors.New("invalid repository role or credential configuration")
+		}
+		if e.SecretName != "" && (!validKubeName(e.SecretName) || e.TokenEnv == "") {
+			return errors.New("secret_name requires a valid Kubernetes Secret name and token_env")
 		}
 		for _, rules := range [][]string{e.Include, e.Exclude} {
 			if len(rules) > 16 {

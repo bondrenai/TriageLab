@@ -15,7 +15,7 @@ import (
 )
 
 type repositoryClient interface {
-	investigation.SnapshotFetcher
+	investigation.RepositoryResolver
 	Refs(context.Context, coderepo.Entry) (coderepo.Refs, error)
 }
 
@@ -27,7 +27,7 @@ func repositoryView(entries []coderepo.Entry, admin bool) []map[string]any {
 		view := map[string]any{"id": entry.ID, "repository": entry.Repository.Repository, "default_role": entry.DefaultRole, "default_enabled": entry.DefaultEnabled}
 		if admin {
 			view["include"], view["exclude"] = entry.Include, entry.Exclude
-			view["has_token"], view["token_env"] = entry.Token != "", entry.TokenEnv
+			view["has_token"], view["token_env"], view["secret_name"] = entry.Token != "", entry.TokenEnv, entry.SecretName
 		}
 		result = append(result, view)
 	}
@@ -46,6 +46,26 @@ func (s *Server) repositoryRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		if rest == "" {
 			jsonResponse(w, 200, map[string]any{"repositories": repositoryView(entries, actor.Role.AtLeast(auth.RoleAdmin))})
+			return
+		}
+		if rest == "/configmap" && actor.Role.AtLeast(auth.RoleAdmin) {
+			allowlist, err := coderepo.AllowlistJSON(entries)
+			if err != nil {
+				fail(w, 500, "Could not render the repository allowlist ConfigMap")
+				return
+			}
+			jsonResponse(w, 200, map[string]any{
+				"apiVersion": "v1",
+				"kind":       "ConfigMap",
+				"metadata": map[string]any{
+					"name":        coderepo.DefaultConfigMapName,
+					"namespace":   s.config.Namespace,
+					"annotations": map[string]string{"triagelab.bondren.ai/managed-by": "triagelab"},
+				},
+				"data": map[string]string{
+					coderepo.DefaultConfigMapKey: string(allowlist),
+				},
+			})
 			return
 		}
 		parts := strings.Split(strings.TrimPrefix(rest, "/"), "/")
@@ -129,7 +149,21 @@ func (s *Server) repositoryRoute(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Could not save the repository registry")
 		return
 	}
+	syncWarning := ""
+	if s.resourceWrites && s.deployments != nil {
+		if allowlist, err := coderepo.AllowlistJSON(entries); err == nil {
+			if err := s.deployments.SyncConfigMap(r.Context(), coderepo.DefaultConfigMapName, map[string]string{
+				coderepo.DefaultConfigMapKey: string(allowlist),
+			}); err != nil {
+				syncWarning = "Saved locally, but could not sync ConfigMap " + coderepo.DefaultConfigMapName + " in Kubernetes."
+			}
+		}
+	}
 	s.addSecret(input.Token)
 	s.recordAudit(actor, "repository.configure", id, "ok", r.Method)
-	jsonResponse(w, 200, map[string]any{"repositories": repositoryView(entries, true)})
+	resp := map[string]any{"repositories": repositoryView(entries, true)}
+	if syncWarning != "" {
+		resp["sync_warning"] = syncWarning
+	}
+	jsonResponse(w, 200, resp)
 }

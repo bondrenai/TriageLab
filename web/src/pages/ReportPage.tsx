@@ -262,7 +262,7 @@ function Report({ report: latest, example }: { report: InvestigationReport; exam
             <p>{repo.ref || "Default branch"}</p>
             {repo.commit ? <code>{repo.commit}</code> : <p className="field-help">Commit unavailable</p>}
             {repo.role && <p>{repo.role}</p>}
-            {repo.commit && repo.file_count !== undefined && <p className="field-help">
+            {repo.commit && Boolean(repo.file_count) && <p className="field-help">
               {repo.file_count} staged files{repo.skipped ? ` · ${repo.skipped} skipped` : ""}
             </p>}
           </li>)}</ul></div>

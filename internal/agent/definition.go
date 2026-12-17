@@ -10,9 +10,16 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
-const MaxDefinitionBytes = 128 << 10
+const (
+	MaxDefinitionBytes  = 128 << 10
+	kmcpAPIVersion      = "kagent.dev/v1alpha1"
+	defaultMCPPort      = 3000
+	defaultMCPHTTPPath  = "/mcp"
+	defaultClusterScope = "cluster.local"
+)
 
 var (
 	dnsLabel     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
@@ -57,12 +64,29 @@ type ModelDefinition struct {
 }
 
 type MCPServer struct {
-	Name       string   `json:"name"`
-	URL        string   `json:"url,omitempty"`
-	Protocol   string   `json:"protocol,omitempty"`
-	SecretName string   `json:"secret_name,omitempty"`
-	SecretKey  string   `json:"secret_key,omitempty"`
-	Tools      []string `json:"tools"`
+	Name       string         `json:"name"`
+	URL        string         `json:"url,omitempty"`
+	Protocol   string         `json:"protocol,omitempty"`
+	SecretName string         `json:"secret_name,omitempty"`
+	SecretKey  string         `json:"secret_key,omitempty"`
+	Deployment *MCPDeployment `json:"deployment,omitempty"`
+	Tools      []string       `json:"tools"`
+}
+
+// MCPDeployment describes a container-backed MCP server deployed through
+// kmcp's kagent.dev/v1alpha1 MCPServer CRD and exposed to kagent agents via a
+// paired RemoteMCPServer.
+type MCPDeployment struct {
+	Image         string            `json:"image"`
+	Transport     string            `json:"transport,omitempty"`
+	Port          int               `json:"port,omitempty"`
+	Path          string            `json:"path,omitempty"`
+	Command       string            `json:"command,omitempty"`
+	Args          []string          `json:"args,omitempty"`
+	Env           map[string]string `json:"env,omitempty"`
+	SecretRefs    []string          `json:"secret_refs,omitempty"`
+	ConfigMapRefs []string          `json:"config_map_refs,omitempty"`
+	Timeout       string            `json:"timeout,omitempty"`
 }
 
 type WorkspaceMCPServer struct {
@@ -221,6 +245,160 @@ func (s MCPServer) spec() (map[string]any, error) {
 	return spec, nil
 }
 
+func (d MCPDeployment) specs(namespace, name string) (mcpSpec, remoteSpec map[string]any, err error) {
+	if !digestImage.MatchString(d.Image) || len(d.Image) > 512 {
+		return nil, nil, fmt.Errorf("MCP server image must be pinned by SHA-256 digest")
+	}
+	transport := d.Transport
+	if transport == "" {
+		transport = "http"
+	}
+	if transport != "http" && transport != "stdio" {
+		return nil, nil, fmt.Errorf("MCP deployment transport must be http or stdio")
+	}
+	port := d.Port
+	if port == 0 {
+		port = defaultMCPPort
+	}
+	if port < 1 || port > 65535 {
+		return nil, nil, fmt.Errorf("MCP deployment port must be between 1 and 65535")
+	}
+	httpPath := d.Path
+	if transport == "http" {
+		if httpPath == "" {
+			httpPath = defaultMCPHTTPPath
+		}
+		if len(httpPath) > 256 || !strings.HasPrefix(httpPath, "/") || strings.ContainsAny(httpPath, " \t\r\n?#\x00") {
+			return nil, nil, fmt.Errorf("MCP HTTP path must start with / and contain no whitespace, query, or fragment")
+		}
+	} else {
+		if httpPath != "" {
+			return nil, nil, fmt.Errorf("HTTP path applies only to http transport")
+		}
+		if strings.TrimSpace(d.Command) == "" {
+			return nil, nil, fmt.Errorf("stdio MCP deployments require a command")
+		}
+		httpPath = defaultMCPHTTPPath
+	}
+	if len(d.Command) > 4096 || strings.ContainsAny(d.Command, "\x00\r\n") {
+		return nil, nil, fmt.Errorf("MCP deployment command must be at most 4096 bytes without control characters")
+	}
+	if len(d.Args) > 64 {
+		return nil, nil, fmt.Errorf("MCP deployment accepts at most 64 arguments")
+	}
+	for _, arg := range d.Args {
+		if len(arg) > 4096 || strings.ContainsRune(arg, 0) {
+			return nil, nil, fmt.Errorf("MCP deployment arguments must be at most 4096 bytes without NUL")
+		}
+	}
+	if len(d.Env) > 32 {
+		return nil, nil, fmt.Errorf("MCP deployment accepts at most 32 environment variables")
+	}
+	for k, v := range d.Env {
+		if !envVarName.MatchString(k) {
+			return nil, nil, fmt.Errorf("invalid MCP environment variable name %q", k)
+		}
+		if len(v) > 4096 || strings.ContainsRune(v, 0) {
+			return nil, nil, fmt.Errorf("MCP environment values must be at most 4096 bytes without NUL")
+		}
+	}
+	secretRefs, err := namedObjectRefs(d.SecretRefs, "Secret")
+	if err != nil {
+		return nil, nil, err
+	}
+	configMapRefs, err := namedObjectRefs(d.ConfigMapRefs, "ConfigMap")
+	if err != nil {
+		return nil, nil, err
+	}
+	timeout := strings.TrimSpace(d.Timeout)
+	if timeout != "" {
+		parsed, parseErr := time.ParseDuration(timeout)
+		if parseErr != nil || parsed <= 0 || parsed > 10*time.Minute {
+			return nil, nil, fmt.Errorf("MCP deployment timeout must be a positive duration up to 10m")
+		}
+	}
+
+	deployment := map[string]any{
+		"image": d.Image,
+		"port":  port,
+		"resources": map[string]any{
+			"requests": map[string]string{"cpu": "100m", "memory": "128Mi"},
+			"limits":   map[string]string{"cpu": "1", "memory": "512Mi"},
+		},
+		"securityContext": map[string]any{
+			"runAsNonRoot":             true,
+			"allowPrivilegeEscalation": false,
+			"capabilities":             map[string]any{"drop": []string{"ALL"}},
+		},
+		"podSecurityContext": map[string]any{
+			"runAsNonRoot":   true,
+			"seccompProfile": map[string]string{"type": "RuntimeDefault"},
+		},
+	}
+	if d.Command != "" {
+		deployment["cmd"] = d.Command
+	}
+	if len(d.Args) > 0 {
+		deployment["args"] = d.Args
+	}
+	if len(d.Env) > 0 {
+		deployment["env"] = d.Env
+	}
+	if len(secretRefs) > 0 {
+		deployment["secretRefs"] = secretRefs
+	}
+	if len(configMapRefs) > 0 {
+		deployment["configMapRefs"] = configMapRefs
+	}
+
+	mcpSpec = map[string]any{
+		"deployment":    deployment,
+		"transportType": transport,
+	}
+	if transport == "http" {
+		mcpSpec["httpTransport"] = map[string]any{"targetPort": port, "path": httpPath}
+	} else {
+		mcpSpec["stdioTransport"] = map[string]any{}
+	}
+	if timeout != "" {
+		mcpSpec["timeout"] = timeout
+	}
+
+	serviceURL := fmt.Sprintf("http://%s.%s.svc.%s:%d%s", name, namespace, defaultClusterScope, port, httpPath)
+	remoteSpec = map[string]any{
+		"description": "Deployed MCP server for a TriageLab agent",
+		"url":         serviceURL,
+		"protocol":    "STREAMABLE_HTTP",
+	}
+	if timeout != "" {
+		remoteSpec["timeout"] = timeout
+	}
+	return mcpSpec, remoteSpec, nil
+}
+
+func namedObjectRefs(names []string, kind string) ([]map[string]string, error) {
+	if len(names) > 16 {
+		return nil, fmt.Errorf("MCP deployment accepts at most 16 %s references", kind)
+	}
+	seen := map[string]bool{}
+	refs := make([]map[string]string, 0, len(names))
+	for _, name := range names {
+		if !ValidResourceName(name) || seen[name] {
+			return nil, fmt.Errorf("MCP deployment %s references must be unique valid Kubernetes resource names", kind)
+		}
+		seen[name] = true
+		refs = append(refs, map[string]string{"name": name})
+	}
+	return refs, nil
+}
+
+func kmcpResource(namespace, kind, name string, spec map[string]any) map[string]any {
+	return map[string]any{
+		"apiVersion": kmcpAPIVersion, "kind": kind,
+		"metadata": map[string]string{"name": name, "namespace": namespace}, "spec": spec,
+	}
+}
+
 func (r RuntimeImage) spec() (map[string]any, error) {
 	if !digestImage.MatchString(r.Image) || len(r.Image) > 512 {
 		return nil, fmt.Errorf("agent runtime image must be pinned by SHA-256 digest")
@@ -284,6 +462,26 @@ func RenderMCPServerDefinition(namespace string, d MCPServer) ([]byte, error) {
 	if d.Tools != nil {
 		return nil, fmt.Errorf("select MCP tools in the agent definition")
 	}
+	if d.Deployment != nil {
+		if d.URL != "" || d.Protocol != "" || d.SecretName != "" || d.SecretKey != "" {
+			return nil, fmt.Errorf("choose either a remote MCP URL or a deployed MCP server image")
+		}
+		if len(d.Name) > 63 || !dnsLabel.MatchString(d.Name) {
+			return nil, fmt.Errorf("deployed MCP server name must be a Kubernetes DNS label of up to 63 characters")
+		}
+		mcpSpec, remoteSpec, err := d.Deployment.specs(namespace, d.Name)
+		if err != nil {
+			return nil, err
+		}
+		return json.MarshalIndent(map[string]any{
+			"apiVersion": "v1",
+			"kind":       "List",
+			"items": []map[string]any{
+				kmcpResource(namespace, "MCPServer", d.Name, mcpSpec),
+				resource(namespace, "RemoteMCPServer", d.Name, remoteSpec),
+			},
+		}, "", "  ")
+	}
 	spec, err := d.spec()
 	if err != nil {
 		return nil, err
@@ -302,7 +500,7 @@ func RenderWorkspaceDefinition(namespace string, d Definition) ([]byte, error) {
 		return nil, fmt.Errorf("save the model separately in Models and select it by name")
 	}
 	for _, server := range d.MCPServers {
-		if server.URL != "" {
+		if server.URL != "" || server.Deployment != nil {
 			return nil, fmt.Errorf("save MCP servers separately in MCP servers and select them by name")
 		}
 	}
@@ -350,7 +548,10 @@ func renderDefinition(namespace string, d Definition, workspace bool) ([]byte, e
 		if !ValidResourceName(name) || len(server.Tools) == 0 {
 			return nil, fmt.Errorf("each MCP server needs a valid name and at least one selected tool")
 		}
-		if server.URL != "" {
+		if server.URL != "" && server.Deployment != nil {
+			return nil, fmt.Errorf("choose either a remote MCP URL or a deployed MCP server image")
+		}
+		if server.URL != "" || server.Deployment != nil {
 			if strings.Contains("-"+name, "-mcp-") {
 				return nil, fmt.Errorf("new MCP server suffix cannot start with mcp- or contain -mcp-")
 			}
@@ -358,11 +559,23 @@ func renderDefinition(namespace string, d Definition, workspace bool) ([]byte, e
 			if len(name) > 63 || !dnsLabel.MatchString(name) {
 				return nil, fmt.Errorf("new MCP server name with the agent prefix must be a DNS label of up to 63 characters")
 			}
-			spec, err := server.spec()
-			if err != nil {
-				return nil, err
+			if server.Deployment != nil {
+				if server.Protocol != "" || server.SecretName != "" || server.SecretKey != "" {
+					return nil, fmt.Errorf("remote protocol and credentials do not apply to deployed MCP servers")
+				}
+				mcpSpec, remoteSpec, err := server.Deployment.specs(namespace, name)
+				if err != nil {
+					return nil, err
+				}
+				items = append(items, kmcpResource(namespace, "MCPServer", name, mcpSpec))
+				add("RemoteMCPServer", name, remoteSpec)
+			} else {
+				spec, err := server.spec()
+				if err != nil {
+					return nil, err
+				}
+				add("RemoteMCPServer", name, spec)
 			}
-			add("RemoteMCPServer", name, spec)
 		} else if server.Protocol != "" || server.SecretName != "" || server.SecretKey != "" {
 			return nil, fmt.Errorf("protocol and credentials are only set when defining a new MCP server URL")
 		}

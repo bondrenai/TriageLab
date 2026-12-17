@@ -54,6 +54,12 @@ func cliCommandDocs() []commandDoc {
 		{name: "agent-manifest", usage: "triagelab agent-manifest [options]", purpose: "Render a bundled agent definition — agent plus optional model and MCP server resources — as Kubernetes JSON for review and deployment.", flags: func() *flag.FlagSet {
 			return newFlagSet("triagelab agent-manifest", registerAgentManifestFlags)
 		}},
+		{name: "mcp-manifest", usage: "triagelab mcp-manifest [options]", purpose: "Render a standalone RemoteMCPServer or kmcp MCPServer + RemoteMCPServer pair from a JSON definition file.", flags: func() *flag.FlagSet {
+			return newFlagSet("triagelab mcp-manifest", registerMCPManifestFlags)
+		}},
+		{name: "code-search-mcp", usage: "triagelab code-search-mcp [options]", purpose: "Run the read-only GitHub repository code-search MCP server over Streamable HTTP for deployment via kmcp MCPServer.", flags: func() *flag.FlagSet {
+			return newFlagSet("triagelab code-search-mcp", registerCodeSearchMCPFlags)
+		}},
 		{name: "user", usage: "triagelab user <add|list|remove|set-role|set-password> [options]", purpose: "Manage local sign-in accounts without contacting kagent. The first account defaults to admin; later accounts default to viewer.", flags: func() *flag.FlagSet {
 			return newFlagSet("triagelab user", registerUserFlags)
 		}},
@@ -82,7 +88,6 @@ var configFieldDocs = map[string]string{
 	"endpoint":              "kagent MCP API endpoint. HTTPS off-loopback; plain HTTP only on loopback or, with allow_cluster_http, on cluster-internal service names.",
 	"namespace":             "Kubernetes namespace of the kagent installation.",
 	"agent":                 "kagent agent invoked as the investigator.",
-	"repository_template":   "Optional search-capable sandbox template for runs with explicitly selected GitHub repositories. Empty disables repository selection.",
 	"template":              "Standalone sandbox template used for the run's sandbox.",
 	"user_id":               "kagent user identity that owns sessions and sandboxes.",
 	"token_env":             "Environment variable holding the kagent invocation token; the token itself never goes in the file. Optional when token_file is set.",

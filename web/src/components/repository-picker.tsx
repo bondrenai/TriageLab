@@ -41,8 +41,8 @@ function RepositoryFields({ name, selection, disabled, onChange }: {
   </div>;
 }
 
-export function RepositoryPicker({ template, repositories, selection, loading, error, retry, disabled, skipped, onSkip, isAdmin, onChange }: {
-  template?: string; repositories: Repository[]; selection: RepositorySelection[]; loading: boolean;
+export function RepositoryPicker({ repositories, selection, loading, error, retry, disabled, skipped, onSkip, isAdmin, onChange }: {
+  repositories: Repository[]; selection: RepositorySelection[]; loading: boolean;
   error: unknown; retry: () => void; disabled: boolean; skipped: boolean; onSkip: (skip: boolean) => void;
   isAdmin: boolean; onChange: (value: RepositorySelection[]) => void;
 }) {
@@ -50,15 +50,15 @@ export function RepositoryPicker({ template, repositories, selection, loading, e
   const missing = selection.filter(item => !repositories.some(repo => repo.id === item.id));
   return <Panel title="Repository access" aside={<span className="quiet text-meta">{count ? `${count} selected` : "Optional"}</span>}>
     <div className="panel-body">
-      {template && (skipped || loading || error != null || repositories.length > 0 || missing.length > 0) && <label className="agent-tool-option">
+      {(skipped || loading || error != null || repositories.length > 0 || missing.length > 0) && <label className="agent-tool-option">
         <input type="checkbox" checked={skipped} disabled={disabled} onChange={event => onSkip(event.target.checked)} />
         Skip repository access for this run
       </label>}
-      {!template ? <p className="field-help">An administrator must configure a repository search sandbox to enable this option.</p> : !skipped && <>
+      {!skipped && <>
         {loading && <p className="field-help" role="status">Loading workspace repositories…</p>}
         {error != null && <ErrorPlate title="Repository choices could not load" error={error} action={<Button type="button" onClick={retry} disabled={disabled}>Try again</Button>} />}
         {repositories.length > 0 ? <>
-          <p className="field-help">Choose up to eight repositories for this run. The investigator can search their code and read excerpts into the configured model.</p>
+          <p className="field-help">Choose up to eight repositories for this run. Selected commits are pinned for the investigator’s code-search MCP tools while your chosen sandbox image runs unchanged.</p>
           <ul className="agent-deployments">
             {repositories.map(repo => {
               const selected = selection.find(item => item.id === repo.id);

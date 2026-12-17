@@ -57,5 +57,5 @@ func selectCLIRepositories(opts *runOptions, c *casefile.Case, config *investiga
 	if len(roles) != 0 {
 		return nil, errors.New("--github-role names an unselected repository")
 	}
-	return investigation.SelectRepositories(c, config, opts.output, selections, coderepo.NewClient())
+	return investigation.SelectRepositories(c, opts.output, selections, coderepo.NewClient())
 }

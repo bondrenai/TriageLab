@@ -5,16 +5,18 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"strings"
+	"errors"
+	"slices"
 	"testing"
-
-	"github.com/bondrenai/TriageLab/internal/casefile"
 )
 
 type fixtureEntry struct {
 	path, content string
 	kind          byte
 }
+
+// file is a regular-file fixture.
+func file(path, content string) fixtureEntry { return fixtureEntry{path, content, 0} }
 
 func tarball(t *testing.T, entries ...fixtureEntry) []byte {
 	t.Helper()
@@ -46,33 +48,74 @@ func tarball(t *testing.T, entries ...fixtureEntry) []byte {
 	return b.Bytes()
 }
 
-func TestExtractScreensAndHashesOnlyStagedFiles(t *testing.T) {
-	filter, err := casefile.NewRepositoryFilter(casefile.IngestOptions{Include: []string{"src/**"}, Exclude: []string{"src/old"}})
-	if err != nil {
+// archive builds one commit's tarball from repository-relative paths.
+func archive(t *testing.T, files ...fixtureEntry) []byte {
+	t.Helper()
+	entries := make([]fixtureEntry, 0, len(files))
+	for _, f := range files {
+		entries = append(entries, fixtureEntry{"root/" + f.path, f.content, f.kind})
+	}
+	return tarball(t, entries...)
+}
+
+// planned is a plan that wants files, as the listing and allocation would:
+// each with the size and the git blob id of the content GitHub listed.
+func planned(files ...fixtureEntry) *repositoryPlan {
+	p := &repositoryPlan{byPath: map[string]candidate{}}
+	for _, f := range files {
+		c := candidate{path: f.path, size: int64(len(f.content)), blob: blobID([]byte(f.content))}
+		p.wanted, p.byPath[f.path] = append(p.wanted, c), c
+	}
+	return p
+}
+
+func paths(files []File) []string {
+	out := make([]string, 0, len(files))
+	for _, file := range files {
+		out = append(out, file.Path)
+	}
+	return out
+}
+
+// keep returns a collector for extract.
+func keep(files *[]File) func(File) error {
+	return func(f File) error { *files = append(*files, f); return nil }
+}
+
+func TestExtractKeepsOnlyPlannedFilesThatMatchTheirListedBlob(t *testing.T) {
+	// What the archive serves. The listing planned every file except the
+	// one filtered by path, and also expected src/missing.go.
+	served := []fixtureEntry{
+		{"src/b.go", "package b", 0}, {"src/a.go", "package a", 0},
+		{"src/unplanned.go", "filtered by path", 0}, {"src/resized.go", "longer than listed", 0},
+		{"src/altered.go", "package aqq", 0}, {"src/binary", "a\x00b", 0},
+		{"src/link", "", tar.TypeSymlink}, {"src/hardlink", "", tar.TypeLink},
+		{"src/token.go", "example api key: secret-fixture-code", 0},
+		{"src/credential.go", "-----BEGIN PRIVATE KEY-----", 0},
+	}
+	plan := planned(
+		file("src/a.go", "package a"), file("src/b.go", "package b"),
+		file("src/resized.go", "short"), file("src/altered.go", "package app"),
+		file("src/missing.go", "package gone"), file("src/binary", "a\x00b"),
+		file("src/token.go", "example api key: secret-fixture-code"),
+		file("src/credential.go", "-----BEGIN PRIVATE KEY-----"),
+	)
+	var staged []File
+	if err := extract(t.Context(), bytes.NewReader(archive(t, served...)), plan, "secret-fixture-code", &archiveBudget{}, keep(&staged)); err != nil {
 		t.Fatal(err)
 	}
-	entries := []fixtureEntry{
-		{"root/src/b.go", "package b", 0}, {"root/src/a.go", "package a", 0},
-		{"root/assets/img", "binary", 0}, {"root/src/old/file.go", "excluded", 0},
-		{"root/src/.aws/config", "private", 0}, {"root/src/api.key", "private", 0},
-		{"root/src/node_modules/dep.js", "ignored", 0}, {"root/src/binary", "a\x00b", 0},
-		{"root/src/link", "", tar.TypeSymlink}, {"root/src/hardlink", "", tar.TypeLink},
-		{"root/src/large", strings.Repeat("a", MaxFileBytes+1), 0},
-		{"root/src/token.go", "example api key: secret-fixture-code", 0},
-		{"root/src/credential.go", "-----BEGIN PRIVATE KEY-----", 0},
+	if !slices.Equal(slices.Sorted(slices.Values(paths(staged))), []string{"src/a.go", "src/b.go"}) || len(staged[0].SHA256) != 64 || len(treeDigest(staged)) != 64 {
+		t.Fatalf("unexpected staged files: %+v", staged)
 	}
-	var s Snapshot
-	if err := extract(t.Context(), bytes.NewReader(tarball(t, entries...)), filter, "secret-fixture-code", &archiveBudget{}, &s); err != nil {
-		t.Fatal(err)
-	}
-	if s.Metadata.FileCount != 2 || s.Metadata.Skipped != len(entries)-2 || s.Files[0].Path != "src/a.go" ||
-		s.Files[1].Path != "src/b.go" || len(s.Files[0].SHA256) != 64 || len(s.Metadata.TreeSHA256) != 64 {
-		t.Fatalf("unexpected snapshot: %+v", s)
-	}
-	var reversed Snapshot
-	if err := extract(t.Context(), bytes.NewReader(tarball(t, entries[1], entries[0])), filter, "", &archiveBudget{}, &reversed); err != nil ||
-		s.Metadata.TreeSHA256 != reversed.Metadata.TreeSHA256 {
+	var reversed []File
+	if err := extract(t.Context(), bytes.NewReader(archive(t, served[1], served[0])), plan, "", &archiveBudget{}, keep(&reversed)); err != nil ||
+		treeDigest(staged) != treeDigest(reversed) {
 		t.Fatalf("unstable tree digest: %v", err)
+	}
+	if err := extract(t.Context(), bytes.NewReader(archive(t, served...)), plan, "", &archiveBudget{}, func(File) error {
+		return errors.New("sink failed")
+	}); err == nil || err.Error() != "sink failed" {
+		t.Fatalf("a failing sink must stop the stream: %v", err)
 	}
 }
 
@@ -81,6 +124,7 @@ func TestExtractRejectsMalformedArchivesAndBoundsAllBytes(t *testing.T) {
 	valid := tarball(t, good)
 	badCRC := bytes.Clone(valid)
 	badCRC[len(badCRC)-1] ^= 1
+	discard := func(File) error { return nil }
 	for name, data := range map[string][]byte{
 		"traversal":                  tarball(t, fixtureEntry{"root/../outside", "x", 0}),
 		"abs":                        tarball(t, fixtureEntry{"/root/outside", "x", 0}),
@@ -90,37 +134,20 @@ func TestExtractRejectsMalformedArchivesAndBoundsAllBytes(t *testing.T) {
 		"nested under non-directory": tarball(t, good, fixtureEntry{"root/src", "", tar.TypeSymlink}),
 		"checksum":                   badCRC, "truncated": valid[:len(valid)-5],
 	} {
-		if err := extract(t.Context(), bytes.NewReader(data), casefile.RepositoryFilter{}, "", &archiveBudget{}, &Snapshot{}); err == nil {
+		if err := extract(t.Context(), bytes.NewReader(data), planned(file("src/app", "a")), "", &archiveBudget{}, discard); err == nil {
 			t.Errorf("accepted %s", name)
 		}
 	}
 	for name, budget := range map[string]archiveBudget{
 		"entries": {entries: maxEntries}, "expanded": {expanded: maxExpanded - 32}, "compressed": {compressed: maxCompressed - int64(len(valid)) + 1},
 	} {
-		if err := extract(t.Context(), bytes.NewReader(valid), casefile.RepositoryFilter{}, "", &budget, &Snapshot{}); err == nil {
+		if err := extract(t.Context(), bytes.NewReader(valid), &repositoryPlan{}, "", &budget, discard); err == nil {
 			t.Errorf("exceeded %s budget", name)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := extract(ctx, bytes.NewReader(valid), casefile.RepositoryFilter{}, "", &archiveBudget{}, &Snapshot{}); err == nil {
+	if err := extract(ctx, bytes.NewReader(valid), &repositoryPlan{}, "", &archiveBudget{}, discard); err == nil {
 		t.Fatal("ignored cancellation")
-	}
-}
-
-func TestExtractSharesSelectedFileBudgetAcrossRepositories(t *testing.T) {
-	first := tarball(t, fixtureEntry{"a/x", "xx", 0})
-	second := tarball(t, fixtureEntry{"b/y", "y", 0})
-	for _, budget := range []archiveBudget{{files: MaxFiles - 1}, {size: MaxBytes - 2}} {
-		var one, two Snapshot
-		if err := extract(t.Context(), bytes.NewReader(first), casefile.RepositoryFilter{}, "", &budget, &one); err != nil {
-			t.Fatal(err)
-		}
-		if err := extract(t.Context(), bytes.NewReader(second), casefile.RepositoryFilter{}, "", &budget, &two); err != nil {
-			t.Fatal(err)
-		}
-		if one.Metadata.FileCount != 1 || two.Metadata.FileCount != 0 || two.Metadata.Skipped != 1 {
-			t.Fatalf("shared limit was ignored: %v %v", one.Metadata, two.Metadata)
-		}
 	}
 }

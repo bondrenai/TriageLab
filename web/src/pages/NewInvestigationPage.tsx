@@ -25,20 +25,18 @@ export function NewInvestigationPage() {
 
 function NewInvestigationForm({ isAdmin }: { isAdmin: boolean }) {
   const settings = useSettings();
-  const repositoryTemplate = settings.data?.repository_template;
-  const registry = useRepositories(Boolean(repositoryTemplate));
+  const registry = useRepositories(true);
   const [repositorySelection, setRepositorySelection] = useState<RepositorySelection[] | null>(null);
   const [skipRepositories, setSkipRepositories] = useState(false);
   // Apply the first registry defaults once. An explicit opt-out survives refetches.
   useEffect(() => {
-    if (registry.data && repositoryTemplate) {
+    if (registry.data) {
       const defaults = (registry.data.repositories ?? []).filter(repo => repo.default_enabled);
       setRepositorySelection(current => current ?? defaults.map(repo => ({ id: repo.id, ref: "", role: repo.default_role ?? "" })));
     }
-  }, [registry.data, repositoryTemplate]);
-  const repositories = repositoryTemplate && !skipRepositories ? repositorySelection ?? [] : [];
-  const useRepositorySandbox = repositories.length > 0;
-  const repositorySelectionInvalid = Boolean(repositoryTemplate && !skipRepositories && repositorySelection === null && !registry.isError)
+  }, [registry.data]);
+  const repositories = !skipRepositories ? repositorySelection ?? [] : [];
+  const repositorySelectionInvalid = Boolean(!skipRepositories && repositorySelection === null && !registry.isError)
     || repositories.length > 8 || repositories.some(item => !registry.data?.repositories.some(repo => repo.id === item.id));
   const savedAgentsEnabled = settings.data?.resource_writes === true;
   const deployments = useDeploymentStatus("agents", savedAgentsEnabled);
@@ -80,7 +78,7 @@ function NewInvestigationForm({ isAdmin }: { isAdmin: boolean }) {
       sandboxOptions.set(item.name, item.state);
     }
   }
-  const selectedSandboxUnavailable = !useRepositorySandbox && sandbox !== "" && sandbox !== defaultSandbox && sandboxOptions.get(sandbox) !== "ready";
+  const selectedSandboxUnavailable = sandbox !== "" && sandbox !== defaultSandbox && sandboxOptions.get(sandbox) !== "ready";
   const runNamespaces = settings.data?.run_namespaces ?? [];
   const selectedNamespaceUnavailable = namespace !== "" && !runNamespaces.includes(namespace);
   const selectedAgent = agent === "" ? undefined : deployments.data?.resources.find(item => item.name === agent);
@@ -165,7 +163,7 @@ function NewInvestigationForm({ isAdmin }: { isAdmin: boolean }) {
           </> : <p>Using <code>{settings.data.agent}</code>. <Link className="ticket-source" to="/agents">Define an agent</Link></p>}
           {savedAgentsEnabled && deployments.isPending && <p className="field-help below-field" role="status">Looking for saved agents…</p>}
           {savedAgentsEnabled && deployments.isError && <p className="field-help below-field" role="status">Could not refresh saved agents.</p>}
-          {useRepositorySandbox ? <p className="field-help below-field">Repository search uses the <code>{repositoryTemplate}</code> sandbox.</p> : savedAgentsEnabled ? <>
+          {savedAgentsEnabled ? <>
             <label className="field-label" htmlFor="run-sandbox">Sandbox</label>
             <select id="run-sandbox" className="field mono" value={sandbox} onChange={event => setSandbox(event.target.value)} disabled={create.isPending}>
               <option value="">{defaultSandbox} (workspace default)</option>
@@ -197,7 +195,7 @@ function NewInvestigationForm({ isAdmin }: { isAdmin: boolean }) {
           </>}
         </div></Panel>
         <Panel title="Describe the issue"><div className="panel-body"><label className="field-label" htmlFor="description">What happened?</label><p className="field-help" id="description-help">Include what you expected, what actually happened, and how to trigger the problem.</p><Textarea id="description" value={description} onChange={event => { setDescription(event.target.value); setDescriptionError(""); }} aria-describedby={`description-help${descriptionError ? " description-error" : ""}`} aria-invalid={Boolean(descriptionError)} placeholder="Our client times out after a configuration change. We expected a five-second timeout, but every request fails…" rows={9} maxLength={65536} disabled={create.isPending} />{descriptionError && <p className="field-error" id="description-error">{descriptionError}</p>}<p className="field-help below-field">Include commands as context. They will only be executed inside the investigation sandbox.</p></div></Panel>
-        <RepositoryPicker template={repositoryTemplate} repositories={registry.data?.repositories ?? []}
+        <RepositoryPicker repositories={registry.data?.repositories ?? []}
           selection={repositories} loading={registry.isPending} error={registry.error} retry={() => void registry.refetch()}
           skipped={skipRepositories} onSkip={setSkipRepositories} isAdmin={isAdmin} disabled={create.isPending} onChange={setRepositorySelection} />
         <Panel title="Supporting files" aside={<span className="quiet text-meta">Optional</span>}><div

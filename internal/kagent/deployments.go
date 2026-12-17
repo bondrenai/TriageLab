@@ -53,6 +53,7 @@ type Deployment struct {
 	Reason      string           `json:"reason,omitempty"`
 	Tools       []DiscoveredTool `json:"tools"` // nil means discovery is unavailable, empty means zero tools
 	Managed     bool             `json:"managed,omitempty"`
+	Deployed    bool             `json:"deployed,omitempty"`
 	ManualTools []string         `json:"manual_tools,omitempty"`
 }
 
@@ -86,6 +87,8 @@ func (d *DeploymentReader) List(ctx context.Context, resource string) ([]Deploym
 		checks = []string{"Accepted", "ResolvedRefs"}
 	case "remotemcpservers":
 		checks = []string{"Accepted"}
+	case "mcpservers":
+		checks = []string{"Accepted", "ResolvedRefs", "Programmed", "Ready"}
 	case "sandboxtemplates":
 		checks = []string{"Ready"}
 	case "egresspolicies":
@@ -121,6 +124,9 @@ func (d *DeploymentReader) List(ctx context.Context, resource string) ([]Deploym
 		}
 		if page.Metadata.Continue == "" {
 			slices.SortFunc(result, func(a, b Deployment) int { return strings.Compare(a.Name, b.Name) })
+			if resource == "remotemcpservers" {
+				d.mergeDeployedMCPStatus(ctx, result)
+			}
 			return result, nil
 		}
 		query.Set("continue", page.Metadata.Continue)
@@ -178,6 +184,36 @@ func (d *DeploymentReader) ReadyTarget(ctx context.Context, resource, name strin
 		return "", ErrResourceInvalid
 	}
 	return fmt.Sprintf("%s-%d-%s", item.Metadata.UID, item.Metadata.Generation, item.Status.LatestSuccessfulRevision), nil
+}
+
+// mergeDeployedMCPStatus enriches RemoteMCPServer entries with workload
+// readiness from matching kagent.dev/v1alpha1 MCPServer resources when kmcp is
+// installed and readable. Absence of kmcp never fails remote MCP status.
+func (d *DeploymentReader) mergeDeployedMCPStatus(ctx context.Context, remote []Deployment) {
+	if len(remote) == 0 {
+		return
+	}
+	deployed, err := d.List(ctx, "mcpservers")
+	if err != nil || len(deployed) == 0 {
+		return
+	}
+	byName := make(map[string]Deployment, len(deployed))
+	for _, item := range deployed {
+		byName[item.Name] = item
+	}
+	for i := range remote {
+		workload, ok := byName[remote[i].Name]
+		if !ok {
+			continue
+		}
+		remote[i].Deployed = true
+		if workload.State != "ready" {
+			remote[i].State = workload.State
+			if workload.Reason != "" {
+				remote[i].Reason = workload.Reason
+			}
+		}
+	}
 }
 
 func (d *DeploymentReader) read(ctx context.Context, path string, limit int64) ([]byte, error) {

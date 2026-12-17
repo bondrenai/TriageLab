@@ -15,7 +15,6 @@ import (
 func TestGitHubSelectionDryRunUsesWorkspaceRegistry(t *testing.T) {
 	dir := t.TempDir()
 	config := investigation.DefaultConfig()
-	config.RepositoryTemplate = "search"
 	body, _ := json.Marshal(config)
 	conf := filepath.Join(dir, "config.json")
 	if err := os.WriteFile(conf, body, 0600); err != nil {
@@ -46,29 +45,61 @@ func TestGitHubSelectionDryRunUsesWorkspaceRegistry(t *testing.T) {
 	}
 }
 
-func TestManifestEmitsIndependentSearchTemplate(t *testing.T) {
+func TestManifestEmitsCodeSearchMCPServerWithoutOverridingSandbox(t *testing.T) {
 	var out, errout bytes.Buffer
-	image := "registry.example/tools@sha256:" + strings.Repeat("a", 64)
-	if code := run(t.Context(), []string{"manifest", "--repository-image", image}, &out, &errout); code != 0 {
+	image := "ghcr.io/bondrenai/triagelab@sha256:" + strings.Repeat("a", 64)
+	if code := run(t.Context(), []string{"manifest", "--code-search-image", image}, &out, &errout); code != 0 {
 		t.Fatal(errout.String())
 	}
 	var manifest struct {
 		Items []struct {
-			Kind     string
-			Metadata struct{ Name string }
-			Spec     struct{ Workload struct{ Image string } }
+			APIVersion string
+			Kind       string
+			Metadata   struct{ Name string }
+			Spec       map[string]any
 		}
 	}
 	if err := json.Unmarshal(out.Bytes(), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	templates := map[string]string{}
+	sandboxCount := 0
+	foundMCP, foundRemote, foundAgentBinding := false, false, false
 	for _, item := range manifest.Items {
-		if item.Kind == "SandboxTemplate" {
-			templates[item.Metadata.Name] = item.Spec.Workload.Image
+		switch item.Kind {
+		case "SandboxTemplate":
+			sandboxCount++
+		case "MCPServer":
+			if item.APIVersion == "kagent.dev/v1alpha1" && item.Metadata.Name == "triagelab-code-search" {
+				foundMCP = true
+			}
+		case "RemoteMCPServer":
+			if item.Metadata.Name == "triagelab-code-search" && item.Spec["url"] == "http://triagelab-code-search.kagent.svc.cluster.local:8084/mcp" {
+				foundRemote = true
+			}
+		case "AgentTemplate":
+			if strings.Contains(out.String(), `"search_code"`) && strings.Contains(out.String(), `"triagelab-code-search"`) {
+				foundAgentBinding = true
+			}
 		}
 	}
-	if len(templates) != 2 || templates["triagelab-code-search"] != image || templates["triagelab-python"] == image || templates["triagelab-python"] == "" {
-		t.Fatal(templates)
+	if sandboxCount != 1 || !foundMCP || !foundRemote || !foundAgentBinding {
+		t.Fatalf("unexpected manifest: sandboxes=%d mcp=%v remote=%v binding=%v", sandboxCount, foundMCP, foundRemote, foundAgentBinding)
+	}
+}
+
+func TestMCPManifestCommandRendersDeployedMCPServer(t *testing.T) {
+	dir := t.TempDir()
+	defFile := filepath.Join(dir, "mcp.json")
+	image := "ghcr.io/example/my-tools@sha256:" + strings.Repeat("b", 64)
+	if err := os.WriteFile(defFile, []byte(`{"name":"my-tools","deployment":{"image":"`+image+`","port":8080,"path":"/mcp"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errout bytes.Buffer
+	if code := run(t.Context(), []string{"mcp-manifest", "--definition", defFile, "--namespace", "custom"}, &out, &errout); code != 0 {
+		t.Fatalf("mcp-manifest failed: %d %s", code, errout.String())
+	}
+	if !strings.Contains(out.String(), `"kind": "MCPServer"`) ||
+		!strings.Contains(out.String(), `"http://my-tools.custom.svc.cluster.local:8080/mcp"`) {
+		t.Fatalf("unexpected mcp-manifest output: %s", out.String())
 	}
 }

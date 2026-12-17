@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"regexp"
 )
 
@@ -41,9 +40,16 @@ func Schema() map[string]any {
 
 var digestImage = regexp.MustCompile(`^[^\s@]+@sha256:[a-f0-9]{64}$`)
 
-// Manifest renders reviewed v1alpha3 objects. It has no cluster side effects.
-func Manifest(image, searchImage string) ([]byte, error) {
-	if image != "" && !digestImage.MatchString(image) || searchImage != "" && !digestImage.MatchString(searchImage) {
+// CodeSearchTools returns the MCP tool names exposed by the first-party
+// triagelab-code-search MCPServer.
+func CodeSearchTools() []string {
+	return []string{"search_code", "find_files", "read_code"}
+}
+
+// Manifest renders reviewed v1alpha3 objects (and optional kmcp v1alpha1
+// MCPServer for code search). It has no cluster side effects.
+func Manifest(image, codeSearchImage string) ([]byte, error) {
+	if image != "" && !digestImage.MatchString(image) || codeSearchImage != "" && !digestImage.MatchString(codeSearchImage) {
 		return nil, fmt.Errorf("workload image must be pinned by SHA-256 digest")
 	}
 	data, _ := assets.ReadFile("resources.json")
@@ -51,6 +57,7 @@ func Manifest(image, searchImage string) ([]byte, error) {
 	if err := json.Unmarshal(data, &value); err != nil {
 		return nil, err
 	}
+	namespace := "kagent"
 	for _, raw := range value["items"].([]any) {
 		item := raw.(map[string]any)
 		spec, _ := item["spec"].(map[string]any)
@@ -58,22 +65,37 @@ func Manifest(image, searchImage string) ([]byte, error) {
 		case "AgentTemplate":
 			spec["systemPrompt"] = Prompt()
 			spec["outputSchema"] = Schema()
-			spec["tools"] = []map[string]any{mcpBinding("triagelab-sandbox-api", sandboxTools)}
+			tools := []map[string]any{mcpBinding("triagelab-sandbox-api", sandboxTools)}
+			if codeSearchImage != "" {
+				tools = append(tools, mcpBinding("triagelab-code-search", CodeSearchTools()))
+			}
+			spec["tools"] = tools
 		case "SandboxTemplate":
 			if image != "" {
 				spec["workload"].(map[string]any)["image"] = image
 			}
-			if searchImage != "" {
-				search := maps.Clone(item)
-				meta := maps.Clone(item["metadata"].(map[string]any))
-				meta["name"] = "triagelab-code-search"
-				search["metadata"] = meta
-				searchSpec := maps.Clone(spec)
-				searchSpec["workload"] = map[string]string{"image": searchImage}
-				search["spec"] = searchSpec
-				value["items"] = append(value["items"].([]any), search)
-			}
 		}
+	}
+	if codeSearchImage != "" {
+		mcpSpec, remoteSpec, err := (MCPDeployment{
+			Image:         codeSearchImage,
+			Transport:     "http",
+			Port:          8084,
+			Path:          "/mcp",
+			Command:       "/usr/local/bin/triagelab",
+			Args:          []string{"code-search-mcp", "--config", "/configmaps/triagelab-code-search-repos/repositories.json", "--listen", ":8084", "--cache", "/tmp/triagelab-code-search"},
+			ConfigMapRefs: []string{"triagelab-code-search-repos"},
+			Timeout:       "60s",
+		}).specs(namespace, "triagelab-code-search")
+		if err != nil {
+			return nil, err
+		}
+		items := value["items"].([]any)
+		items = append(items,
+			kmcpResource(namespace, "MCPServer", "triagelab-code-search", mcpSpec),
+			resource(namespace, "RemoteMCPServer", "triagelab-code-search", remoteSpec),
+		)
+		value["items"] = items
 	}
 	return json.MarshalIndent(value, "", "  ")
 }

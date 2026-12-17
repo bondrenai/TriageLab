@@ -1,7 +1,6 @@
 package investigation
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -9,17 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"path/filepath"
-	"strings"
 
 	"github.com/bondrenai/TriageLab/internal/casefile"
 	"github.com/bondrenai/TriageLab/internal/coderepo"
 	"github.com/bondrenai/TriageLab/internal/kagent"
 )
 
-type SnapshotFetcher interface {
-	Fetch(context.Context, []coderepo.Entry, []coderepo.Selection) ([]coderepo.Snapshot, error)
+type RepositoryResolver interface {
+	Resolve(context.Context, []coderepo.Entry, []coderepo.Selection) ([]casefile.Repository, error)
 }
 
 // RepositoryPlan binds user selections at intake and rechecks the private
@@ -27,23 +24,15 @@ type SnapshotFetcher interface {
 type RepositoryPlan struct {
 	root       string
 	selections []coderepo.Selection
-	fetcher    SnapshotFetcher
+	resolver   RepositoryResolver
 }
 
-// SelectRepositories annotates the queued case and selects the operator's search
-// template. The empty selection does not access the registry or GitHub.
-func SelectRepositories(c *casefile.Case, config *Config, output string, selections []coderepo.Selection, fetcher SnapshotFetcher) (*RepositoryPlan, error) {
+// SelectRepositories validates repository selections against the workspace
+// registry and annotates the queued case without altering the run's sandbox
+// template. The empty selection touches neither the registry nor GitHub.
+func SelectRepositories(c *casefile.Case, output string, selections []coderepo.Selection, resolver RepositoryResolver) (*RepositoryPlan, error) {
 	if len(selections) == 0 {
 		return nil, nil
-	}
-	if config.RepositoryTemplate == "" {
-		return nil, errors.New("configure repository_template to enable built-in code search")
-	}
-	for _, file := range c.Attachments {
-		first, _, _ := strings.Cut(file.Path, "/")
-		if first == "repos" || first == ".triagelab" {
-			return nil, errors.New("repos and .triagelab are reserved paths for repository-enabled runs")
-		}
 	}
 	root := filepath.Join(output, ".repos")
 	entries, err := coderepo.Load(root)
@@ -56,16 +45,19 @@ func SelectRepositories(c *casefile.Case, config *Config, output string, selecti
 	for _, selection := range selections {
 		for _, entry := range entries {
 			if entry.ID == selection.ID {
-				c.Repositories = append(c.Repositories, casefile.Repository{Repository: entry.Repository.Repository, Ref: selection.Ref, Role: selection.Role})
+				c.Repositories = append(c.Repositories, casefile.Repository{
+					Repository: entry.Repository.Repository,
+					Ref:        selection.Ref,
+					Role:       selection.Role,
+				})
 				break
 			}
 		}
 	}
-	config.Template = config.RepositoryTemplate
-	return &RepositoryPlan{root: root, selections: selections, fetcher: fetcher}, nil
+	return &RepositoryPlan{root: root, selections: selections, resolver: resolver}, nil
 }
 
-func (i *Investigator) fetchRepositories(ctx context.Context, planned []casefile.Repository) ([]coderepo.Snapshot, error) {
+func (i *Investigator) resolveRepositories(ctx context.Context, planned []casefile.Repository) ([]casefile.Repository, error) {
 	p := i.RepositoryPlan
 	entries, err := coderepo.Load(p.root)
 	if err != nil {
@@ -92,7 +84,7 @@ func (i *Investigator) fetchRepositories(ctx context.Context, planned []casefile
 			break
 		}
 	}
-	return p.fetcher.Fetch(ctx, entries, p.selections)
+	return p.resolver.Resolve(ctx, entries, p.selections)
 }
 
 func (i *Investigator) uploadFile(ctx context.Context, sandbox, filename string, data []byte, mode int) error {
@@ -108,49 +100,11 @@ func (i *Investigator) uploadFile(ctx context.Context, sandbox, filename string,
 	return nil
 }
 
-func (i *Investigator) stageRepositories(ctx context.Context, sandbox string, snapshots []coderepo.Snapshot) error {
-	if len(snapshots) == 0 {
-		return nil
-	}
-	type manifestFile struct {
-		Path   string `json:"path"`
-		SHA256 string `json:"sha256"`
-	}
-	type manifestRepo struct {
-		Repository string         `json:"repository"`
-		Commit     string         `json:"commit"`
-		Files      []manifestFile `json:"files"`
-	}
-	manifest := struct {
-		Repositories []manifestRepo `json:"repositories"`
-	}{}
-	for _, snapshot := range snapshots {
-		meta := snapshot.Metadata
-		entry := manifestRepo{Repository: meta.Repository, Commit: meta.Commit, Files: []manifestFile{}}
-		for _, file := range snapshot.Files {
-			if err := i.uploadFile(ctx, sandbox, path.Join(meta.WorkspacePath, file.Path), file.Content, 0444); err != nil {
-				return err
-			}
-			entry.Files = append(entry.Files, manifestFile{file.Path, file.SHA256})
-		}
-		manifest.Repositories = append(manifest.Repositories, entry)
-	}
-	// Keep even long HTML-like filenames within the helper's manifest byte limit.
-	var body bytes.Buffer
-	enc := json.NewEncoder(&body)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(manifest); err != nil {
-		return err
-	}
-	return i.uploadFile(ctx, sandbox, "/data/workspace/.triagelab/repositories.json", body.Bytes(), 0444)
-}
-
-// A guest can create aliases to source files. On repository-enabled runs,
-// summarize every direct file read. Commands, process output and the model's
-// own interpretation are still evidence and may independently quote source.
-func summarizeFileReads(calls []kagent.ToolCall) {
+// On repository-enabled runs, summarize direct source-file read tool responses
+// so private source bodies are not copied verbatim into saved JSON reports.
+func summarizeCodeReads(calls []kagent.ToolCall) {
 	for index, call := range calls {
-		if call.Name != "read_sandbox_file" || call.Pending || call.Response == nil {
+		if (call.Name != "read_code" && call.Name != "read_sandbox_file") || call.Pending || call.Response == nil {
 			continue
 		}
 		body, err := json.Marshal(call.Response)

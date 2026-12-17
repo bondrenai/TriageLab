@@ -1,35 +1,44 @@
 ---
 title: Search GitHub repositories
-description: Enable offline hybrid code search for manually launched investigations.
+description: Deploy the code-search MCP server through kagent and select pinned GitHub commits without changing your sandbox image.
 ---
 
-A workspace admin can register GitHub.com repositories for investigators. On **New investigation**, select the repositories that relate to the symptom, choose a branch, tag, or commit, and optionally describe each repository's role. **Browse tags** loads up to 50 tags. The picker qualifies a chosen tag as `tags/<name>` so a branch with the same name stays distinct. An empty ref uses the repository's default branch. The workspace resolves each ref to a commit when the run starts.
+A workspace admin can register GitHub.com repositories for investigators. On **New investigation**, select the repositories that relate to the symptom, choose a branch, tag, or commit, and optionally describe each repository's role. **Browse tags** loads up to 50 tags. The picker qualifies a chosen tag as `tags/<name>` so a branch with the same name stays distinct. An empty ref uses the repository's default branch. The workspace resolves each ref to a pinned 40-character commit SHA when the run starts.
 
-**Skip repository access for this run** overrides all preselected repositories. A run with an empty selection uses its ordinary sandbox and makes zero GitHub snapshot requests. Retained sandboxes keep their original selection across rounds.
+**Skip repository access for this run** overrides all preselected repositories. Repository selection never replaces your sandbox image: every run executes in the sandbox template you choose, while code search runs as read-only MCP tools (`search_code`, `find_files`, `read_code`).
 
-## Enable the search sandbox
+## Deploy the code-search MCP server
 
-Build the bundled image on the development VM and publish it to a registry your sandbox workers can pull. Replace the example registry with your own. Use the published digest from the build output when rendering the deployment manifest.
+TriageLab deploys container-backed MCP servers using `kmcp` (`kagent.dev/v1alpha1` `MCPServer`) paired with kagent's `RemoteMCPServer` (`api.kagent.dev/v1alpha3`). The code-search server ships inside the standard TriageLab container image (`triagelab code-search-mcp`), so no separate search image or custom sandbox build is required.
+
+1. Install `kmcp` `v0.4.0` in your cluster:
 
 ```sh
-docker buildx build --platform linux/amd64 \
-  --tag registry.example.com/triagelab/code-search:v1 \
-  --push deploy/code-search
+helm install kmcp-crds oci://ghcr.io/kagent-dev/kmcp/helm/kmcp-crds --version 0.4.0 --namespace kagent
+helm install kmcp oci://ghcr.io/kagent-dev/kmcp/helm/kmcp --version 0.4.0 --namespace kagent
+```
 
+2. Render the workspace manifest with your digest-pinned TriageLab image to include the `triagelab-code-search` `MCPServer`, its paired `RemoteMCPServer`, and the tool bindings on `triagelab-investigator`:
+
+```sh
 triagelab manifest \
-  --repository-image 'registry.example.com/triagelab/code-search@sha256:<published-digest>' \
+  --code-search-image 'ghcr.io/bondrenai/triagelab@sha256:<published-digest>' \
   > triagelab-resources.json
 ```
 
-Install the rendered resources in your dedicated deployment using the usual manifest workflow. The manifest includes the investigator prompt and a separate `triagelab-code-search` SandboxTemplate. Use a build platform that matches the workers. Set the following field in the investigation configuration for `serve` and `investigate`, then restart the workspace. For Helm deployments, set `config.repository_template` in the workspace values. The template must exist in every namespace where repository-enabled runs are started.
+You can also deploy custom MCP servers (HTTP or stdio) — or connect to external remote MCP servers — from **Agents → MCP servers** in the workspace UI or with `triagelab mcp-manifest --definition server.json`.
 
-```json
-"repository_template": "triagelab-code-search"
-```
+## Register repositories and sync the allowlist
 
-Under **Repositories**, register an owner/name pair. Use anonymous access for public source, or configure a repository-limited GitHub credential with read access to contents. The server can store the token privately or read it from a named environment variable. Optional include and exclude globs scope large repositories to the relevant directories. **Preselect** controls the new investigation form. Each run user can remove any preselected repository.
+Under **Repositories**, register an `owner/name` pair:
 
-The CLI reads the same registry under `<output>/.repos`. Pass the same output directory as the workspace. CLI runs select repositories explicitly.
+- Use anonymous access for public repositories, or configure an environment variable (`token_env`) backed by a Kubernetes Secret mounted via `secretRefs` on the `triagelab-code-search` `MCPServer` for private repositories.
+- Optional include and exclude globs scope large repositories to the relevant directories.
+- **Preselect** controls defaults on the **New investigation** form; run users can remove any preselected repository.
+
+When resource writes are enabled, saving a repository automatically syncs the non-secret allowlist ConfigMap (`triagelab-code-search-repos`, mounted at `/configmaps/triagelab-code-search-repos/repositories.json`). Without resource writes, export the ConfigMap from `GET /api/repositories/configmap` and apply it in your namespace. The code-search MCP server reloads the ConfigMap automatically and refuses any repository outside that allowlist.
+
+The CLI reads the same registry under `<output>/.repos`. Pass the same output directory as the workspace. CLI runs select repositories explicitly:
 
 ```sh
 triagelab investigate --config workspace.json --output reports \
@@ -40,12 +49,12 @@ triagelab investigate --config workspace.json --output reports \
 
 Use `--dry-run` to check these selections locally. Ticket launches and inbound MCP launches use their existing intake and do not attach registered repositories.
 
-## Investigate a symptom
+## How code search works during an investigation
 
-The investigator can query the selected snapshots with the customer's wording. Hybrid search ranks code chunks using BM25 keyword matches and an embedding model trained on code. It combines their ranks and returns the repository, commit, relative path, and line range. Once a symbol or error string is known, exact search finds literal occurrences across the staged files. The investigator opens a few relevant lines and can run a behavioral experiment in the same sandbox.
+When repositories are selected, TriageLab pins each ref to its commit SHA, records the pinned commits in the report, and passes them in `run_context.repositories`. The investigator calls three read-only MCP tools without spending sandbox experiment budget:
 
-The search image bundles its model and tokenizer. The helper builds and reuses vectors inside the run's sandbox. It reports partial semantic coverage when its indexing budget runs out. Each helper invocation uses one process start from the experiment budget. Up to four queries can share one invocation.
+- `search_code` (`mode="keyword"` for BM25 over 60-line windows, or `mode="exact"` for case-insensitive literal matches, batching up to four queries per call)
+- `find_files` (glob or substring path search across the indexed commit)
+- `read_code` (bounded line ranges with SHA-256 verification)
 
-A run can select up to eight repositories and stage up to 200 UTF-8 text files and 8 MiB across them, with 256 KiB per file. Narrow the include globs to improve coverage. Filtered, credential-like, binary, oversized and over-budget files are skipped. Separate compressed, expanded and archive-entry limits can reject an entire fetch. The report records each snapshot's commit, tree digest, file count and skipped count. A search miss only covers the files and chunks actually searched.
-
-Code read by the investigator can reach its configured model provider. Direct file-read responses in repository-enabled reports are summarized by response hash and size. Process output, search queries and analysis can still contain private information. Review reports before sharing them.
+Whole repositories up to 24,000 eligible files and 320 MiB of text are streamed into a verified, cached commit bundle (GitHub archive limits: 512 MiB compressed, 2 GiB unpacked, 100,000 entries); larger repositories fall back to a ranked 200-file sample. Code read by the investigator can reach its configured model provider. Direct `read_code` and `read_sandbox_file` responses in repository-enabled reports are summarized by response hash and byte size.

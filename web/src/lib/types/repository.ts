@@ -6,6 +6,7 @@ export interface Repository {
   include?: string[] | null;
   exclude?: string[] | null;
   token_env?: string;
+  secret_name?: string;
   has_token?: boolean;
 }
 
@@ -17,6 +18,7 @@ export interface RepositoryInput {
   exclude: string[];
   token?: string;
   token_env?: string;
+  secret_name?: string;
   clear_token?: boolean;
 }
 
