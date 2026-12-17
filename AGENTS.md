@@ -25,6 +25,11 @@ or one OIDC provider) of the same workflow, reached over loopback.
   explicitly enabled procedures start automatically once evidence is ready.
 - `internal/webserver` serves the UI and a bounded, loopback-only HTTP API.
   Keep credentials server-side and route new runs through the existing investigator.
+- `internal/coderepo` keeps the registry of GitHub repositories and fetches
+  verified, pinned commits. `internal/codesearch` indexes them and serves the
+  read-only `code-search-mcp` tools. Deploy it like any other MCP server; never
+  put search into a sandbox image. Keep index memory bounded, and measure a
+  change on a large repository before raising a limit.
 - `internal/auth` owns workspace sign-in: local accounts with PBKDF2 hashes in
   one JSON file, in-memory sessions, and one optional OIDC provider. Roles are
   viewer (read), user (run and steer investigations), admin (define agents,

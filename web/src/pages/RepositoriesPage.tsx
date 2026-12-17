@@ -62,11 +62,12 @@ function RepositoryForm({ entry, onDone }: { entry?: Repository; onDone: (syncWa
               value={secretName} onChange={event => setSecretName(event.target.value)} placeholder="github-code-search" />
           </label>
         </div>}
+        {credential === "env" && <p className="field-help">Set this variable for the workspace and as a key in the Secret attached to the code-search server.</p>}
         {credential === "stored" && <label>
           <span className="field-label">{entry?.has_token ? "Replacement token (optional)" : "GitHub token"}</span>
           <input className="field" type="password" autoComplete="new-password" required={!entry?.has_token}
             value={token} onChange={event => setToken(event.target.value)} />
-          <span className="field-help">Use a fine-grained token with read access to this repository’s contents.</span>
+          <span className="field-help">Use a fine-grained token with read access to this repository’s contents. The code-search server cannot read a token stored here. For a private repository, use an environment variable instead.</span>
         </label>}
         <label>
           <span className="field-label">Default investigative role (optional)</span>

@@ -128,13 +128,15 @@ func registerRunFlags(flags *flag.FlagSet, command string) *runOptions {
 }
 
 type manifestOptions struct {
-	workloadImage   string
-	codeSearchImage string
+	workloadImage    string
+	codeSearchImage  string
+	codeSearchSecret string
 }
 
 func registerManifestFlags(flags *flag.FlagSet) *manifestOptions {
 	opts := &manifestOptions{}
 	flags.StringVar(&opts.codeSearchImage, "code-search-image", "", "digest-pinned TriageLab image for the optional triagelab-code-search MCPServer and RemoteMCPServer")
+	flags.StringVar(&opts.codeSearchSecret, "code-search-secret", "", "Kubernetes Secret whose keys become the code-search server's environment variables, for private repositories")
 	flags.StringVar(&opts.workloadImage, "workload-image", "", "digest-pinned replacement tools image")
 	return opts
 }
@@ -220,7 +222,7 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 		if !parseFlags(flags, args, errout) {
 			return 2
 		}
-		data, err := agent.Manifest(manifestOpts.workloadImage, manifestOpts.codeSearchImage)
+		data, err := agent.Manifest(manifestOpts.workloadImage, manifestOpts.codeSearchImage, manifestOpts.codeSearchSecret)
 		if err != nil {
 			fmt.Fprintln(errout, err)
 			return 2

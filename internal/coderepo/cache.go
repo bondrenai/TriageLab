@@ -69,7 +69,7 @@ func identity(p *repositoryPlan) string {
 }
 
 func snapshotOf(p *repositoryPlan, record *bundleRecord, path string) Snapshot {
-	bundle := &Bundle{Path: path, SHA256: record.SHA256, Bytes: record.Bytes, Parts: int((record.Bytes + BundlePart - 1) / BundlePart)}
+	bundle := &Bundle{Path: path, SHA256: record.SHA256, Bytes: record.Bytes}
 	metadata := p.metadata(record.Files)
 	metadata.TreeSHA256, metadata.BundleBytes = record.TreeSHA256, record.Bytes
 	return Snapshot{Metadata: metadata, Bundle: bundle}

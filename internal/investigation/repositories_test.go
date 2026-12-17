@@ -124,3 +124,54 @@ func TestRepositoryReadSummaryKeepsPathAndResponseDigest(t *testing.T) {
 		t.Fatalf("unexpected non-read projection: %+v", calls)
 	}
 }
+
+func TestSavedSearchKeepsLocationsWithoutSource(t *testing.T) {
+	output := map[string]any{
+		"repository": "acme/payments", "commit": strings.Repeat("a", 40), "mode": "keyword", "coverage": "whole",
+		"indexed_files": 3, "eligible_files": 3, "surprise": "private source",
+		"results": []any{map[string]any{"query": "duplicate charge", "hits": []any{
+			map[string]any{"path": "internal/charge.go", "start_line": 4, "end_line": 63, "matched": "keyword", "text": "4: private source"},
+		}}},
+	}
+	text, _ := json.Marshal(output)
+	calls := []kagent.ToolCall{
+		{Name: "search_code", Response: map[string]any{"output": output}},
+		{Name: "search_code", Response: map[string]any{"output": string(text)}},
+		{Name: "search_code", Response: map[string]any{"output": "private source"}},
+	}
+	summarizeCodeReads(calls)
+	for i, call := range calls {
+		saved, err := json.Marshal(call.Response)
+		if err != nil || strings.Contains(string(saved), "private source") || call.Response["response_sha256"] == nil {
+			t.Fatalf("call %d: %s err=%v", i, saved, err)
+		}
+		if located := strings.Contains(string(saved), `"path":"internal/charge.go","start_line":4,"end_line":63`); located != (i < 2) {
+			t.Fatalf("call %d locations: %s", i, saved)
+		}
+	}
+}
+
+func TestCodeFromAnUnselectedRepositoryIsRefused(t *testing.T) {
+	selected := []casefile.Repository{{Repository: "Acme/payments"}}
+	answer := func(repository string) map[string]any {
+		return map[string]any{"output": map[string]any{"repository": repository}}
+	}
+	args := func(repository string) map[string]any { return map[string]any{"repository": repository} }
+	for name, tc := range map[string]struct {
+		call    kagent.ToolCall
+		refused bool
+	}{
+		"selected in another case":  {call: kagent.ToolCall{Name: "read_code", Args: args("acme/Payments"), Response: answer("acme/payments")}},
+		"only registered one":       {call: kagent.ToolCall{Name: "find_files", Response: answer("Acme/payments")}},
+		"refused by the server":     {call: kagent.ToolCall{Name: "search_code", Args: args("acme/payroll"), Response: map[string]any{"error": "not in the allowlist"}}},
+		"not answered yet":          {call: kagent.ToolCall{Name: "search_code", Args: args("acme/payroll"), Pending: true}},
+		"another tool":              {call: kagent.ToolCall{Name: "lookup", Args: args("acme/payroll"), Response: answer("acme/payroll")}},
+		"unselected":                {call: kagent.ToolCall{Name: "read_code", Args: args("acme/payroll"), Response: answer("acme/payroll")}, refused: true},
+		"unselected by default":     {call: kagent.ToolCall{Name: "search_code", Response: answer("acme/payroll")}, refused: true},
+		"answer of an unknown form": {call: kagent.ToolCall{Name: "read_code", Args: args("acme/payroll"), Response: map[string]any{"output": "text"}}, refused: true},
+	} {
+		if err := checkCodeScope([]kagent.ToolCall{tc.call}, selected); (err != nil) != tc.refused {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

@@ -610,9 +610,13 @@ func (i *Investigator) collectEvidence(ctx context.Context, r *Report, observed 
 		seenCalls[call.ID] = true
 	}
 	if len(r.Case.Repositories) > 0 {
+		err = checkCodeScope(calls, r.Case.Repositories)
 		summarizeCodeReads(calls)
 	}
 	r.ToolCalls = calls
+	if err != nil {
+		return "", err
+	}
 	starts, err := kagent.ProcessStarts(calls, sid)
 	if err != nil {
 		return "", err

@@ -25,14 +25,11 @@ const (
 	MaxFiles     = 200
 	MaxBytes     = 8 << 20
 	MaxFileBytes = 256 << 10
-	// A whole repository streams every eligible file into a bundle on disk.
-	// Past these bounds it falls back to the sample.
-	MaxRepositoryFiles = 24000
+	// MaxRepositoryBytes is the most eligible text a whole repository streams
+	// into a bundle on disk. Past it, the repository falls back to the sample.
+	// The file count needs no bound of its own: GitHub lists at most 100,000.
 	MaxRepositoryBytes = 320 << 20
 	registryBytes      = 128 << 10
-	// BundlePart is the most one sandbox file write accepts. A whole
-	// repository travels in parts of this size.
-	BundlePart = 1 << 20
 )
 
 var (

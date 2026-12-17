@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -22,17 +23,31 @@ import (
 )
 
 const (
-	maxConfigBytes   = 128 << 10
+	maxConfigBytes = 128 << 10
+	// Two pinned commits of a large repository, or many small ones, stay ready.
+	maxCachedText    = 2 * coderepo.MaxRepositoryBytes
 	maxCachedIndexes = 8
 	maxQueriesPerReq = 4
 	maxPathBytes     = 1024
 	maxQueryBytes    = 512
 	defaultHitLimit  = 8
 	maxHitLimit      = 20
+	// buildTimeout bounds one download and index build. A build outlives the
+	// call that started it, so a caller that stops waiting loses no work.
+	buildTimeout = 6 * time.Minute
+	// indexWait is shorter than the tool timeout in the rendered manifest: the
+	// investigator is told to call again instead of seeing a failed tool.
+	indexWait = 45 * time.Second
 )
 
-// Fetcher loads repository snapshots for one commit. *coderepo.Client satisfies it.
+var (
+	commitPattern   = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+	errStillLoading = errors.New("the repository is still being downloaded and indexed; call this tool again with the same repository and commit")
+)
+
+// Fetcher pins refs and loads repository snapshots. *coderepo.Client satisfies it.
 type Fetcher interface {
+	Resolve(ctx context.Context, entries []coderepo.Entry, selections []coderepo.Selection) ([]casefile.Repository, error)
 	Fetch(ctx context.Context, cache string, entries []coderepo.Entry, selections []coderepo.Selection) ([]coderepo.Snapshot, error)
 }
 
@@ -46,6 +61,8 @@ type Server struct {
 	configPath string
 	cacheDir   string
 	fetcher    Fetcher
+	wait       time.Duration
+	building   chan struct{} // holds one token, so peak memory is one build
 
 	mu         sync.Mutex
 	modTime    time.Time
@@ -85,6 +102,8 @@ func NewServer(configPath, cacheDir string, fetcher Fetcher) (*Server, error) {
 		configPath: configPath,
 		cacheDir:   cacheDir,
 		fetcher:    fetcher,
+		wait:       indexWait,
+		building:   make(chan struct{}, 1),
 		byRepo:     map[string]coderepo.Entry{},
 		indexes:    map[string]*cacheEntry{},
 		inflight:   map[string]*inflightLoad{},
@@ -169,18 +188,32 @@ func (s *Server) resolveEntry(repoName string) (coderepo.Entry, error) {
 	return entry, nil
 }
 
-func cacheKey(entry coderepo.Entry, ref string) string {
+func cacheKey(entry coderepo.Entry, commit string) string {
 	h := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%s",
 		strings.ToLower(entry.Repository.Repository),
-		ref,
+		commit,
 		strings.Join(entry.Include, "\x1f"),
 		strings.Join(entry.Exclude, "\x1f"),
 	)))
 	return hex.EncodeToString(h[:16])
 }
 
+// loadIndex returns the index of one pinned commit, building it when needed.
+// Only commits name an index: a branch is resolved on every call, so it can
+// never keep answering from an old commit.
 func (s *Server) loadIndex(ctx context.Context, entry coderepo.Entry, ref, hint string) (*RepoIndex, error) {
-	key := cacheKey(entry, ref)
+	commit := strings.ToLower(ref)
+	if !commitPattern.MatchString(ref) {
+		pinned, err := s.fetcher.Resolve(ctx, []coderepo.Entry{entry}, []coderepo.Selection{{ID: entry.ID, Ref: ref}})
+		if err != nil {
+			return nil, accessHint(entry, err)
+		}
+		if len(pinned) != 1 {
+			return nil, errors.New("unexpected repository resolution")
+		}
+		commit = pinned[0].Commit
+	}
+	key := cacheKey(entry, commit)
 	s.mu.Lock()
 	if cached, ok := s.indexes[key]; ok {
 		s.useCounter++
@@ -188,62 +221,77 @@ func (s *Server) loadIndex(ctx context.Context, entry coderepo.Entry, ref, hint 
 		s.mu.Unlock()
 		return cached.index, nil
 	}
-	if flight, ok := s.inflight[key]; ok {
-		s.mu.Unlock()
-		select {
-		case <-flight.done:
-			return flight.index, flight.err
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+	flight, ok := s.inflight[key]
+	if !ok {
+		flight = &inflightLoad{done: make(chan struct{})}
+		s.inflight[key] = flight
+		go s.build(key, flight, entry, commit, hint)
 	}
-	flight := &inflightLoad{done: make(chan struct{})}
-	s.inflight[key] = flight
 	s.mu.Unlock()
+	timer := time.NewTimer(s.wait)
+	defer timer.Stop()
+	select {
+	case <-flight.done:
+		return flight.index, flight.err
+	case <-timer.C:
+		return nil, errStillLoading
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
 
-	idx, err := s.fetchAndIndex(ctx, entry, ref, hint)
-
+func (s *Server) build(key string, flight *inflightLoad, entry coderepo.Entry, commit, hint string) {
+	s.building <- struct{}{}
+	defer func() { <-s.building }()
+	ctx, cancel := context.WithTimeout(context.Background(), buildTimeout)
+	defer cancel()
+	idx, err := s.fetchAndIndex(ctx, entry, commit, hint)
 	s.mu.Lock()
-	flight.index, flight.err = idx, err
-	close(flight.done)
+	defer s.mu.Unlock()
+	flight.index, flight.err = idx, accessHint(entry, err)
 	delete(s.inflight, key)
-	if err == nil && idx != nil {
+	if err == nil {
 		s.useCounter++
 		s.indexes[key] = &cacheEntry{index: idx, lastUse: s.useCounter}
-		// Also alias by resolved commit SHA when caller passed a branch/tag/empty ref.
-		if idx.Commit != "" && idx.Commit != ref {
-			commitKey := cacheKey(entry, idx.Commit)
-			s.indexes[commitKey] = &cacheEntry{index: idx, lastUse: s.useCounter}
-		}
 		s.evictLocked()
 	}
-	s.mu.Unlock()
-	return idx, err
+	close(flight.done)
 }
 
+// accessHint explains the likely cause when GitHub hides a private repository
+// from a server that was given no credential for it.
+func accessHint(entry coderepo.Entry, err error) error {
+	if err == nil || entry.TokenEnv != "" || !strings.Contains(err.Error(), "HTTP 404") {
+		return err
+	}
+	return fmt.Errorf("%w; a private repository needs token_env and a Kubernetes Secret on the code-search server", err)
+}
+
+// evictLocked drops the least recently used indexes past either bound. The
+// index just used always stays.
 func (s *Server) evictLocked() {
-	for len(s.indexes) > maxCachedIndexes {
-		var oldestKey string
-		var oldestUse uint64
-		for k, v := range s.indexes {
-			if oldestKey == "" || v.lastUse < oldestUse {
-				oldestKey, oldestUse = k, v.lastUse
+	for len(s.indexes) > 1 {
+		var oldest string
+		var text int64
+		for key, entry := range s.indexes {
+			text += entry.index.textBytes
+			if oldest == "" || entry.lastUse < s.indexes[oldest].lastUse {
+				oldest = key
 			}
 		}
-		if oldestKey == "" {
-			break
+		if len(s.indexes) <= maxCachedIndexes && text <= maxCachedText {
+			return
 		}
-		delete(s.indexes, oldestKey)
+		delete(s.indexes, oldest)
 	}
 }
 
-func (s *Server) fetchAndIndex(ctx context.Context, entry coderepo.Entry, ref, hint string) (*RepoIndex, error) {
-	sel := coderepo.Selection{ID: entry.ID, Ref: ref, Hint: hint}
+func (s *Server) fetchAndIndex(ctx context.Context, entry coderepo.Entry, commit, hint string) (*RepoIndex, error) {
 	cacheRoot := s.cacheDir
 	if cacheRoot != "" {
 		cacheRoot = filepath.Join(cacheRoot, "bundles")
 	}
-	snapshots, err := s.fetcher.Fetch(ctx, cacheRoot, []coderepo.Entry{entry}, []coderepo.Selection{sel})
+	snapshots, err := s.fetcher.Fetch(ctx, cacheRoot, []coderepo.Entry{entry}, []coderepo.Selection{{ID: entry.ID, Ref: commit, Hint: hint}})
 	if err != nil {
 		return nil, err
 	}
@@ -251,26 +299,20 @@ func (s *Server) fetchAndIndex(ctx context.Context, entry coderepo.Entry, ref, h
 		return nil, errors.New("unexpected snapshot count")
 	}
 	snap := snapshots[0]
-	var files []coderepo.File
-	if snap.Bundle != nil {
-		if err := coderepo.ReadBundle(snap.Bundle.Path, snap.Bundle.SHA256, func(f coderepo.File) error {
-			files = append(files, f)
+	return BuildIndex(s.cacheDir, snap.Metadata, func(add func(coderepo.File) error) error {
+		if snap.Bundle != nil {
+			if err := coderepo.ReadBundle(snap.Bundle.Path, snap.Bundle.SHA256, add); err != nil {
+				return fmt.Errorf("read cached repository bundle: %w", err)
+			}
 			return nil
-		}); err != nil {
-			return nil, fmt.Errorf("read cached repository bundle: %w", err)
 		}
-	} else {
-		files = snap.Files
-	}
-	return BuildIndex(
-		snap.Metadata.Repository,
-		snap.Metadata.Commit,
-		snap.Metadata.Mode,
-		snap.Metadata.TreeSHA256,
-		snap.Metadata.Eligible,
-		snap.Metadata.Skipped,
-		files,
-	), nil
+		for _, file := range snap.Files {
+			if err := add(file); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Handler returns the HTTP mux exposing the MCP Streamable HTTP endpoint and /healthz.
@@ -435,7 +477,10 @@ func (s *Server) handleSearchCode(ctx context.Context, input SearchCodeInput) (a
 	results := make([]SearchQueryResult, 0, len(queries))
 	for _, q := range queries {
 		if mode == "exact" {
-			hits, total, trunc := idx.SearchExact(q, input.PathPrefix, limit)
+			hits, total, trunc, err := idx.SearchExact(q, input.PathPrefix, limit)
+			if err != nil {
+				return nil, err
+			}
 			if hits == nil {
 				hits = []SearchHit{}
 			}
@@ -446,7 +491,10 @@ func (s *Server) handleSearchCode(ctx context.Context, input SearchCodeInput) (a
 				Hits:         hits,
 			})
 		} else {
-			hits := idx.SearchKeyword(q, input.PathPrefix, limit)
+			hits, err := idx.SearchKeyword(q, input.PathPrefix, limit)
+			if err != nil {
+				return nil, err
+			}
 			if hits == nil {
 				hits = []SearchHit{}
 			}
@@ -470,20 +518,21 @@ func (s *Server) handleSearchCode(ctx context.Context, input SearchCodeInput) (a
 	return out, nil
 }
 
-// trimSearchOutput omits text excerpts on lower-ranked hits if the serialized
-// response would exceed maxBytes, so callers still receive file/line locations.
+// trimSearchOutput spends maxBytes on excerpts in rank order, one hit of each
+// query at a time, and omits the rest. Every hit keeps its file and lines.
 func trimSearchOutput(out *SearchCodeOutput, maxBytes int) {
-	encoded, err := json.Marshal(out)
-	if err != nil || len(encoded) <= maxBytes {
-		return
-	}
-	for r := len(out.Results) - 1; r >= 0; r-- {
-		for h := len(out.Results[r].Hits) - 1; h >= 0; h-- {
-			out.Results[r].Hits[h].Text = ""
-			out.Results[r].Hits[h].TextOmitted = true
-			if b, err := json.Marshal(out); err == nil && len(b) <= maxBytes {
-				return
+	for rank := range maxHitLimit {
+		for r := range out.Results {
+			if rank >= len(out.Results[r].Hits) {
+				continue
 			}
+			hit := &out.Results[r].Hits[rank]
+			encoded, err := json.Marshal(hit.Text)
+			if err != nil || len(encoded) > maxBytes {
+				hit.Text, hit.TextOmitted = "", true
+				continue
+			}
+			maxBytes -= len(encoded)
 		}
 	}
 }
@@ -550,7 +599,8 @@ type ReadCodeInput struct {
 func (s *Server) handleReadCode(ctx context.Context, input ReadCodeInput) (any, error) {
 	filePath := strings.TrimPrefix(strings.TrimSpace(input.Path), "./")
 	filePath = strings.TrimPrefix(filePath, "/")
-	if filePath == "" || len(filePath) > maxPathBytes || strings.Contains(filePath, "..") {
+	// The path is only ever a key into the index, never opened.
+	if filePath == "" || len(filePath) > maxPathBytes {
 		return nil, errors.New("invalid repository-relative file path")
 	}
 	if casefile.PotentialCredential([]byte(filePath)) {
@@ -564,7 +614,10 @@ func (s *Server) handleReadCode(ctx context.Context, input ReadCodeInput) (any, 
 	if err != nil {
 		return nil, err
 	}
-	res, ok := idx.ReadCode(filePath, input.StartLine, input.Limit)
+	res, ok, err := idx.ReadCode(filePath, input.StartLine, input.Limit)
+	if err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, fmt.Errorf("file %q is not present in the indexed commit; use find_files to inspect available paths", filePath)
 	}

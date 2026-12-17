@@ -18,10 +18,12 @@ const (
 	kmcpAPIVersion      = "kagent.dev/v1alpha1"
 	defaultMCPPort      = 3000
 	defaultMCPHTTPPath  = "/mcp"
+	defaultMCPMemory    = "512Mi"
 	defaultClusterScope = "cluster.local"
 )
 
 var (
+	memoryLimit  = regexp.MustCompile(`^(12[89]Mi|1[3-9][0-9]Mi|[2-9][0-9]{2}Mi|[1-9][0-9]{3,4}Mi|[1-9][0-9]?Gi)$`) // 128Mi, the request, or more
 	dnsLabel     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 	secretKey    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,253}$`)
 	toolName     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -87,6 +89,8 @@ type MCPDeployment struct {
 	SecretRefs    []string          `json:"secret_refs,omitempty"`
 	ConfigMapRefs []string          `json:"config_map_refs,omitempty"`
 	Timeout       string            `json:"timeout,omitempty"`
+	// Memory is the container's memory limit, such as 512Mi or 2Gi.
+	Memory string `json:"memory,omitempty"`
 }
 
 type WorkspaceMCPServer struct {
@@ -318,12 +322,20 @@ func (d MCPDeployment) specs(namespace, name string) (mcpSpec, remoteSpec map[st
 		}
 	}
 
+	memory := d.Memory
+	if memory == "" {
+		memory = defaultMCPMemory
+	}
+	if !memoryLimit.MatchString(memory) {
+		return nil, nil, fmt.Errorf("MCP deployment memory must be a limit such as 512Mi or 2Gi")
+	}
+
 	deployment := map[string]any{
 		"image": d.Image,
 		"port":  port,
 		"resources": map[string]any{
 			"requests": map[string]string{"cpu": "100m", "memory": "128Mi"},
-			"limits":   map[string]string{"cpu": "1", "memory": "512Mi"},
+			"limits":   map[string]string{"cpu": "1", "memory": memory},
 		},
 		"securityContext": map[string]any{
 			"runAsNonRoot":             true,

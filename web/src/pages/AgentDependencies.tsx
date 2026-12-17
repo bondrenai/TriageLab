@@ -96,6 +96,7 @@ export function MCPServerEditor({ onPreview, deployment, editor }: {
         const command = field(data, "command").trim();
         const path = transport === "http" ? field(data, "path").trim() : "";
         const timeout = field(data, "timeout").trim();
+        const memory = field(data, "memory").trim();
         return {
           name,
           deployment: {
@@ -109,6 +110,7 @@ export function MCPServerEditor({ onPreview, deployment, editor }: {
             ...(secretRefs.length ? { secret_refs: secretRefs } : {}),
             ...(configMapRefs.length ? { config_map_refs: configMapRefs } : {}),
             ...(timeout ? { timeout } : {}),
+            ...(memory ? { memory } : {}),
           },
           manual_tools: manualTools,
         };
@@ -145,11 +147,11 @@ export function MCPServerEditor({ onPreview, deployment, editor }: {
           </select></Field>
           <Field label="Service port"><input name="port" type="number" min={1} max={65535} defaultValue={dep?.port ?? 3000} className="field mono" /></Field>
         </div>
-        {transport === "http" && <div className="agent-field-grid">
-          <Field label="HTTP path"><input name="path" defaultValue={dep?.path ?? "/mcp"} className="field mono" placeholder="/mcp" maxLength={256} /></Field>
+        {transport === "http" && <Field label="HTTP path"><input name="path" defaultValue={dep?.path ?? "/mcp"} className="field mono" placeholder="/mcp" maxLength={256} /></Field>}
+        <div className="agent-field-grid">
           <Field label="Timeout (optional)"><input name="timeout" defaultValue={dep?.timeout} className="field mono" placeholder="30s" maxLength={32} /></Field>
-        </div>}
-        {transport === "stdio" && <Field label="Timeout (optional)"><input name="timeout" defaultValue={dep?.timeout} className="field mono" placeholder="30s" maxLength={32} /></Field>}
+          <Field label="Memory limit (optional)"><input name="memory" defaultValue={dep?.memory} className="field mono" placeholder="512Mi" pattern="[1-9][0-9]*(Mi|Gi)" title="A limit such as 512Mi or 2Gi" maxLength={7} /></Field>
+        </div>
         <Field label={transport === "stdio" ? "Command" : "Command (optional)"}>
           <input name="command" defaultValue={dep?.command} className="field mono" placeholder={transport === "stdio" ? "/usr/local/bin/my-mcp" : "/usr/local/bin/triagelab"} required={transport === "stdio"} maxLength={4096} />
         </Field>

@@ -9,7 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 
+	"github.com/bondrenai/TriageLab/internal/agent"
 	"github.com/bondrenai/TriageLab/internal/casefile"
 	"github.com/bondrenai/TriageLab/internal/coderepo"
 	"github.com/bondrenai/TriageLab/internal/kagent"
@@ -100,11 +103,49 @@ func (i *Investigator) uploadFile(ctx context.Context, sandbox, filename string,
 	return nil
 }
 
+// checkCodeScope refuses a run that got code from a repository its user did not
+// select. The code-search server answers for every registered repository, so
+// this is where a run's own selection is enforced. A refused call is harmless.
+func checkCodeScope(calls []kagent.ToolCall, selected []casefile.Repository) error {
+	for _, call := range calls {
+		if call.Pending || !slices.Contains(agent.CodeSearchTools(), call.Name) {
+			continue
+		}
+		if _, failed := call.Response["error"]; failed {
+			continue
+		}
+		var answer struct {
+			Repository string `json:"repository"`
+		}
+		if !decodeOutput(call.Response["output"], &answer) || answer.Repository == "" {
+			answer.Repository = strings.TrimSpace(str(call.Args["repository"]))
+		}
+		if !slices.ContainsFunc(selected, func(r casefile.Repository) bool { return strings.EqualFold(r.Repository, answer.Repository) }) {
+			return errors.New("investigator read code from a repository that was not selected for this run")
+		}
+	}
+	return nil
+}
+
+// decodeOutput reads a tool's structured output, or its JSON text.
+func decodeOutput(output, into any) bool {
+	text, ok := output.(string)
+	if !ok {
+		encoded, err := json.Marshal(output)
+		if err != nil {
+			return false
+		}
+		text = string(encoded)
+	}
+	return json.Unmarshal([]byte(text), into) == nil
+}
+
 // On repository-enabled runs, summarize direct source-file read tool responses
-// so private source bodies are not copied verbatim into saved JSON reports.
+// so private source bodies are not copied verbatim into saved JSON reports. A
+// code search keeps where it looked and what it found, without the excerpts.
 func summarizeCodeReads(calls []kagent.ToolCall) {
 	for index, call := range calls {
-		if (call.Name != "read_code" && call.Name != "read_sandbox_file") || call.Pending || call.Response == nil {
+		if call.Pending || call.Response == nil || !slices.Contains([]string{"read_code", "read_sandbox_file", "search_code"}, call.Name) {
 			continue
 		}
 		body, err := json.Marshal(call.Response)
@@ -113,6 +154,41 @@ func summarizeCodeReads(calls []kagent.ToolCall) {
 			continue
 		}
 		hash := sha256.Sum256(body)
-		calls[index].Response = map[string]any{"omitted": true, "response_bytes": len(body), "response_sha256": hex.EncodeToString(hash[:])}
+		summary := map[string]any{"omitted": true, "response_bytes": len(body), "response_sha256": hex.EncodeToString(hash[:])}
+		if call.Name == "search_code" {
+			if found := searchLocations(call.Response["output"]); found != nil {
+				summary["output"] = found
+			}
+		}
+		calls[index].Response = summary
 	}
+}
+
+// searchLocations copies only the known, text-free fields of a search result.
+// Any other shape yields nil and is reported by its digest alone.
+func searchLocations(output any) any {
+	type hit struct {
+		Path      string `json:"path"`
+		StartLine int    `json:"start_line"`
+		EndLine   int    `json:"end_line"`
+		Matched   string `json:"matched"`
+	}
+	var result struct {
+		Repository    string `json:"repository"`
+		Commit        string `json:"commit"`
+		Mode          string `json:"mode"`
+		Coverage      string `json:"coverage"`
+		IndexedFiles  int    `json:"indexed_files"`
+		EligibleFiles int    `json:"eligible_files"`
+		Results       []struct {
+			Query        string `json:"query"`
+			TotalMatches *int   `json:"total_matches,omitempty"`
+			Truncated    bool   `json:"truncated,omitempty"`
+			Hits         []hit  `json:"hits"`
+		} `json:"results"`
+	}
+	if !decodeOutput(output, &result) || result.Results == nil {
+		return nil
+	}
+	return result
 }

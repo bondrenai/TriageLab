@@ -26,17 +26,40 @@ triagelab manifest \
   > triagelab-resources.json
 ```
 
+Add `--code-search-secret github-code-search` when any registered repository is private. See [Private repositories](#private-repositories).
+
 You can also deploy custom MCP servers (HTTP or stdio) — or connect to external remote MCP servers — from **Agents → MCP servers** in the workspace UI or with `triagelab mcp-manifest --definition server.json`.
 
 ## Register repositories and sync the allowlist
 
 Under **Repositories**, register an `owner/name` pair:
 
-- Use anonymous access for public repositories, or configure an environment variable (`token_env`) backed by a Kubernetes Secret mounted via `secretRefs` on the `triagelab-code-search` `MCPServer` for private repositories.
+- Use anonymous access for public repositories. Private repositories need a token from an environment variable, as described below.
 - Optional include and exclude globs scope large repositories to the relevant directories.
 - **Preselect** controls defaults on the **New investigation** form; run users can remove any preselected repository.
 
 When resource writes are enabled, saving a repository automatically syncs the non-secret allowlist ConfigMap (`triagelab-code-search-repos`, mounted at `/configmaps/triagelab-code-search-repos/repositories.json`). Without resource writes, export the ConfigMap from `GET /api/repositories/configmap` and apply it in your namespace. The code-search MCP server reloads the ConfigMap automatically and refuses any repository outside that allowlist.
+
+### Private repositories
+
+The workspace and the code-search server each read GitHub on their own, so both need the token:
+
+1. Create a fine-grained token with read access to the contents of the registered repositories only.
+2. Store it in a Kubernetes Secret. Each key becomes an environment variable of the code-search server:
+
+```sh
+kubectl --namespace kagent create secret generic github-code-search \
+  --from-literal=GITHUB_CONTENTS_TOKEN="$GITHUB_CONTENTS_TOKEN"
+```
+
+3. Render the manifest with `--code-search-secret github-code-search` and apply it.
+4. Start the workspace with the same variable set. In **Repositories**, choose **Token from a server environment variable** and enter `GITHUB_CONTENTS_TOKEN`.
+
+A token saved with **Store a token on the server** stays in the workspace. The code-search server cannot read it, so its tools report HTTP 404 for a private repository.
+
+The code-search endpoint has no authentication of its own. Any pod that can reach its Service can read the source of every registered repository, including private ones. Restrict ingress to kagent with a NetworkPolicy before you register a private repository, and keep the Service inside the cluster.
+
+## Select repositories from the CLI
 
 The CLI reads the same registry under `<output>/.repos`. Pass the same output directory as the workspace. CLI runs select repositories explicitly:
 
@@ -57,4 +80,20 @@ When repositories are selected, TriageLab pins each ref to its commit SHA, recor
 - `find_files` (glob or substring path search across the indexed commit)
 - `read_code` (bounded line ranges with SHA-256 verification)
 
-Whole repositories up to 24,000 eligible files and 320 MiB of text are streamed into a verified, cached commit bundle (GitHub archive limits: 512 MiB compressed, 2 GiB unpacked, 100,000 entries); larger repositories fall back to a ranked 200-file sample. Code read by the investigator can reach its configured model provider. Direct `read_code` and `read_sandbox_file` responses in repository-enabled reports are summarized by response hash and byte size.
+An agent you define yourself needs these three tools selected under **MCP servers** before it can search code. The run is stopped if an investigator reads code from a registered repository that you did not select for that run.
+
+Code read by the investigator can reach its configured model provider. In reports of repository-enabled runs, `read_code` and `read_sandbox_file` responses are saved as a hash and byte size. A saved `search_code` response also keeps the matching paths and line ranges, without the source text.
+
+## Large repositories
+
+The server indexes every eligible text file of the pinned commit. The first search of a commit downloads and indexes it, which takes about 15 to 30 seconds for repositories such as `kubernetes/kubernetes` or `grafana/grafana`. Later searches of that commit reuse the index. If indexing takes longer than a tool call may last, the tool asks the investigator to call again, and the work continues in the meantime.
+
+| Limit | What happens past it |
+| --- | --- |
+| 320 MiB of eligible text | The server indexes a ranked sample of 200 files. The tools report `coverage: "sample"`, so the investigator knows that a missing result proves nothing. |
+| 512 MiB compressed or 2 GiB unpacked archive | The repository is refused. |
+| 100,000 files and directories, or a listing that GitHub cuts short | The repository is refused. This includes `torvalds/linux` and `elastic/elasticsearch`. |
+
+Include and exclude globs reduce the eligible text, so they can bring a repository back under the 320 MiB limit. They do not change the archive and listing limits.
+
+Source text stays on the container's disk and only the search index is held in memory. The rendered server has a 2 GiB memory limit and keeps up to eight indexes ready. Both caches are temporary, and a restarted server downloads and indexes again.

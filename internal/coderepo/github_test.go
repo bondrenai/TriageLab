@@ -159,7 +159,7 @@ func TestFetchPinsResolvedGitHubRefAndDropsRedirectCredential(t *testing.T) {
 		t.Fatalf("fetch failed: %v", err)
 	}
 	if m := s[0].Metadata; m.Ref != "release/current" || m.Commit != testCommit || m.Role != "" ||
-		m.WorkspacePath != "/data/workspace/repos/Acme/sdk" || m.FileCount != 1 || m.Eligible != 1 || m.Skipped != 0 ||
+		m.FileCount != 1 || m.Eligible != 1 || m.Skipped != 0 ||
 		len(s[0].Files) != 1 || string(s[0].Files[0].Content) != "package sdk" {
 		t.Fatalf("invalid snapshot: %+v", s[0])
 	}

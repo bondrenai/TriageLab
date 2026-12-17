@@ -47,8 +47,12 @@ func CodeSearchTools() []string {
 }
 
 // Manifest renders reviewed v1alpha3 objects (and optional kmcp v1alpha1
-// MCPServer for code search). It has no cluster side effects.
-func Manifest(image, codeSearchImage string) ([]byte, error) {
+// MCPServer for code search, reading private repositories with the tokens in
+// codeSearchSecret). It has no cluster side effects.
+func Manifest(image, codeSearchImage, codeSearchSecret string) ([]byte, error) {
+	if codeSearchSecret != "" && codeSearchImage == "" {
+		return nil, fmt.Errorf("a code-search Secret needs a code-search image")
+	}
 	if image != "" && !digestImage.MatchString(image) || codeSearchImage != "" && !digestImage.MatchString(codeSearchImage) {
 		return nil, fmt.Errorf("workload image must be pinned by SHA-256 digest")
 	}
@@ -77,13 +81,22 @@ func Manifest(image, codeSearchImage string) ([]byte, error) {
 		}
 	}
 	if codeSearchImage != "" {
+		var secrets []string
+		if codeSearchSecret != "" {
+			secrets = []string{codeSearchSecret}
+		}
 		mcpSpec, remoteSpec, err := (MCPDeployment{
-			Image:         codeSearchImage,
-			Transport:     "http",
-			Port:          8084,
-			Path:          "/mcp",
-			Command:       "/usr/local/bin/triagelab",
-			Args:          []string{"code-search-mcp", "--config", "/configmaps/triagelab-code-search-repos/repositories.json", "--listen", ":8084", "--cache", "/tmp/triagelab-code-search"},
+			Image:     codeSearchImage,
+			Transport: "http",
+			Port:      8084,
+			Path:      "/mcp",
+			Command:   "/usr/local/bin/triagelab",
+			Args:      []string{"code-search-mcp", "--config", "/configmaps/triagelab-code-search-repos/repositories.json", "--listen", ":8084", "--cache", "/tmp/triagelab-code-search"},
+			// A large repository's postings take a few hundred MiB and several
+			// indexes stay ready. Go collects before the container limit.
+			Memory:        "2Gi",
+			Env:           map[string]string{"GOMEMLIMIT": "1800MiB"},
+			SecretRefs:    secrets,
 			ConfigMapRefs: []string{"triagelab-code-search-repos"},
 			Timeout:       "60s",
 		}).specs(namespace, "triagelab-code-search")

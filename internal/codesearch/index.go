@@ -3,13 +3,20 @@
 package codesearch
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"math"
-	"path"
+	"os"
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
+	"github.com/bondrenai/TriageLab/internal/casefile"
 	"github.com/bondrenai/TriageLab/internal/coderepo"
 )
 
@@ -25,25 +32,35 @@ const (
 	maxFindLimit   = 200
 )
 
+var errIndexText = errors.New("could not read the indexed source text")
+
+// indexedFile locates one file's text inside the index's text file.
 type indexedFile struct {
 	path   string
 	sha256 string
-	lines  []string
+	offset int64
+	size   int64
 }
 
 type chunk struct {
-	fileIdx   int
-	startLine int // 1-based inclusive
-	endLine   int // 1-based inclusive
-	length    int
+	fileIdx   int32
+	startLine int32 // 1-based inclusive
+	endLine   int32 // 1-based inclusive
+	length    int32
 }
 
-type posting struct {
-	chunkID int
-	tf      int
+// postingList holds (chunk delta, term frequency) varint pairs in chunk order.
+// A large repository has tens of millions of postings, so their encoding, not
+// the source text, decides the server's memory.
+type postingList struct {
+	data []byte
+	last uint64
+	docs int
 }
 
-// RepoIndex is an immutable in-memory search index for one pinned repository commit.
+// RepoIndex is an immutable search index for one pinned repository commit. Its
+// postings are in memory; the source text stays in an unlinked file that is
+// reclaimed with the index.
 type RepoIndex struct {
 	Repository string
 	Commit     string
@@ -52,82 +69,140 @@ type RepoIndex struct {
 	Skipped    int
 	TreeSHA256 string
 
-	files     []indexedFile
+	files     []indexedFile // in path order
 	byPath    map[string]int
+	text      *os.File
+	textBytes int64
 	chunks    []chunk
-	postings  map[string][]posting
+	terms     map[string]int32
+	postings  []postingList
 	avgDocLen float64
 }
 
-// BuildIndex constructs a BM25 and exact-search index from screened repository files.
-func BuildIndex(repo, commit, mode, treeSHA string, eligible, skipped int, files []coderepo.File) *RepoIndex {
-	sorted := slices.Clone(files)
-	slices.SortFunc(sorted, func(a, b coderepo.File) int { return strings.Compare(a.Path, b.Path) })
-
-	idx := &RepoIndex{
-		Repository: repo,
-		Commit:     commit,
-		Mode:       mode,
-		Eligible:   eligible,
-		Skipped:    skipped,
-		TreeSHA256: treeSHA,
-		files:      make([]indexedFile, 0, len(sorted)),
-		byPath:     make(map[string]int, len(sorted)),
-		postings:   make(map[string][]posting),
+// BuildIndex indexes the files each yields, one at a time, keeping their text
+// in a temporary file in dir (the system default when empty).
+func BuildIndex(dir string, meta casefile.Repository, each func(func(coderepo.File) error) error) (_ *RepoIndex, err error) {
+	text, err := os.CreateTemp(dir, ".index-text-")
+	if err != nil {
+		return nil, errors.New("could not create the index text file")
 	}
-
+	defer func() {
+		if err != nil {
+			text.Close()
+		}
+	}()
+	if err := os.Remove(text.Name()); err != nil {
+		return nil, errors.New("could not create the index text file")
+	}
+	idx := &RepoIndex{
+		Repository: meta.Repository, Commit: meta.Commit, Mode: meta.Mode,
+		Eligible: meta.Eligible, Skipped: meta.Skipped, TreeSHA256: meta.TreeSHA256,
+		byPath: map[string]int{}, terms: map[string]int32{}, text: text,
+	}
+	out := bufio.NewWriterSize(text, 1<<20)
 	totalLen := 0
-	for _, f := range sorted {
-		lines := splitLines(string(f.Content))
-		fileIdx := len(idx.files)
-		idx.files = append(idx.files, indexedFile{
-			path:   f.Path,
-			sha256: f.SHA256,
-			lines:  lines,
-		})
-		idx.byPath[f.Path] = fileIdx
-
-		pathTokens := tokenize(f.Path)
-		if len(lines) == 0 {
-			continue
+	if err := each(func(f coderepo.File) error {
+		if _, err := out.Write(f.Content); err != nil {
+			return errors.New("could not write the index text file")
 		}
-		for start := 0; start < len(lines); start += chunkStride {
-			end := min(start+chunkLines, len(lines))
-			chunkID := len(idx.chunks)
-			tf := make(map[string]int)
-			docLen := 0
-			for _, tok := range pathTokens {
-				tf[tok] += 2
-				docLen += 2
-			}
-			for _, line := range lines[start:end] {
-				for _, tok := range tokenize(line) {
-					tf[tok]++
-					docLen++
-				}
-			}
-			idx.chunks = append(idx.chunks, chunk{
-				fileIdx:   fileIdx,
-				startLine: start + 1,
-				endLine:   end,
-				length:    max(docLen, 1),
-			})
-			totalLen += max(docLen, 1)
-			for tok, count := range tf {
-				idx.postings[tok] = append(idx.postings[tok], posting{chunkID: chunkID, tf: count})
-			}
-			if end == len(lines) {
-				break
-			}
-		}
+		totalLen += idx.add(f)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := out.Flush(); err != nil {
+		return nil, errors.New("could not write the index text file")
 	}
 	if len(idx.chunks) > 0 {
 		idx.avgDocLen = float64(totalLen) / float64(len(idx.chunks))
 	}
-	return idx
+	// Archives are only roughly in path order. Results are listed in it.
+	order := make([]int32, len(idx.files))
+	for i := range order {
+		order[i] = int32(i)
+	}
+	slices.SortFunc(order, func(a, b int32) int { return strings.Compare(idx.files[a].path, idx.files[b].path) })
+	sorted, position := make([]indexedFile, len(order)), make([]int32, len(order))
+	for to, from := range order {
+		sorted[to], position[from] = idx.files[from], int32(to)
+		idx.byPath[sorted[to].path] = to
+	}
+	idx.files = sorted
+	for i := range idx.chunks {
+		idx.chunks[i].fileIdx = position[idx.chunks[i].fileIdx]
+	}
+	return idx, nil
+}
+
+// add appends one file's windows to the postings and returns their length.
+func (idx *RepoIndex) add(f coderepo.File) int {
+	fileIdx := int32(len(idx.files))
+	idx.files = append(idx.files, indexedFile{path: f.Path, sha256: f.SHA256, offset: idx.textBytes, size: int64(len(f.Content))})
+	idx.textBytes += int64(len(f.Content))
+	lines := splitLines(string(f.Content))
+	pathTokens := tokenize(f.Path)
+	// Windows overlap, so each line is tokenized once and counted per window.
+	tokens := make([][]string, len(lines))
+	for i, line := range lines {
+		tokens[i] = tokenize(line)
+	}
+	total := 0
+	tf := map[string]int{}
+	for start := 0; start < len(lines); start += chunkStride {
+		end := min(start+chunkLines, len(lines))
+		clear(tf)
+		docLen := 2 * len(pathTokens)
+		for _, tok := range pathTokens {
+			tf[tok] += 2
+		}
+		for _, line := range tokens[start:end] {
+			docLen += len(line)
+			for _, tok := range line {
+				tf[tok]++
+			}
+		}
+		docLen = max(docLen, 1)
+		total += docLen
+		id := uint64(len(idx.chunks))
+		idx.chunks = append(idx.chunks, chunk{fileIdx: fileIdx, startLine: int32(start + 1), endLine: int32(end), length: int32(docLen)})
+		for tok, count := range tf {
+			term, ok := idx.terms[tok]
+			if !ok {
+				term = int32(len(idx.postings))
+				// A token is a slice of its file; a clone keeps the file collectable.
+				idx.terms[strings.Clone(tok)] = term
+				idx.postings = append(idx.postings, postingList{})
+			}
+			list := &idx.postings[term]
+			list.data = binary.AppendUvarint(binary.AppendUvarint(list.data, id-list.last), uint64(count))
+			list.last = id
+			list.docs++
+		}
+		if end == len(lines) {
+			break
+		}
+	}
+	return total
 }
 
 func (idx *RepoIndex) FileCount() int { return len(idx.files) }
+
+// content reads one file's text into buf, growing it when needed.
+func (idx *RepoIndex) content(f indexedFile, buf []byte) ([]byte, error) {
+	buf = slices.Grow(buf[:0], int(f.size))[:f.size]
+	if _, err := io.ReadFull(io.NewSectionReader(idx.text, f.offset, f.size), buf); err != nil {
+		return nil, errIndexText
+	}
+	return buf, nil
+}
+
+func (idx *RepoIndex) lines(f indexedFile) ([]string, error) {
+	data, err := idx.content(f, nil)
+	if err != nil {
+		return nil, err
+	}
+	return splitLines(string(data)), nil
+}
 
 type SearchHit struct {
 	Repository  string  `json:"repository"`
@@ -142,33 +217,30 @@ type SearchHit struct {
 }
 
 // SearchKeyword ranks 60-line windows using BM25.
-func (idx *RepoIndex) SearchKeyword(query, pathPrefix string, limit int) []SearchHit {
-	tokens := uniqueTokens(query)
-	if len(tokens) == 0 || len(idx.chunks) == 0 {
-		return nil
-	}
+func (idx *RepoIndex) SearchKeyword(query, pathPrefix string, limit int) ([]SearchHit, error) {
 	nDocs := float64(len(idx.chunks))
-	scores := make(map[int]float64)
-	for _, tok := range tokens {
-		list := idx.postings[tok]
-		if len(list) == 0 {
+	scores := map[int]float64{}
+	for _, tok := range uniqueTokens(query) {
+		term, ok := idx.terms[tok]
+		if !ok {
 			continue
 		}
-		df := float64(len(list))
+		list := idx.postings[term]
+		df := float64(list.docs)
 		idf := math.Log(1.0 + (nDocs-df+0.5)/(df+0.5))
-		for _, p := range list {
-			c := idx.chunks[p.chunkID]
+		id := uint64(0)
+		for data := list.data; len(data) > 0; {
+			delta, n := binary.Uvarint(data)
+			count, m := binary.Uvarint(data[n:])
+			data = data[n+m:]
+			id += delta
+			c := idx.chunks[id]
 			if pathPrefix != "" && !matchesPrefix(idx.files[c.fileIdx].path, pathPrefix) {
 				continue
 			}
-			tf := float64(p.tf)
-			dl := float64(c.length)
-			score := idf * (tf * (bm25K1 + 1.0)) / (tf + bm25K1*(1.0-bm25B+bm25B*dl/idx.avgDocLen))
-			scores[p.chunkID] += score
+			tf := float64(count)
+			scores[int(id)] += idf * (tf * (bm25K1 + 1.0)) / (tf + bm25K1*(1.0-bm25B+bm25B*float64(c.length)/idx.avgDocLen))
 		}
-	}
-	if len(scores) == 0 {
-		return nil
 	}
 	type ranked struct {
 		chunkID int
@@ -187,14 +259,14 @@ func (idx *RepoIndex) SearchKeyword(query, pathPrefix string, limit int) []Searc
 		}
 		ca, cb := idx.chunks[a.chunkID], idx.chunks[b.chunkID]
 		if ca.fileIdx != cb.fileIdx {
-			return ca.fileIdx - cb.fileIdx
+			return int(ca.fileIdx - cb.fileIdx)
 		}
-		return ca.startLine - cb.startLine
+		return int(ca.startLine - cb.startLine)
 	})
 
-	// Deduplicate overlapping windows from the same file so results stay diverse.
+	// At most two windows per file keep the results diverse.
 	hits := make([]SearchHit, 0, min(limit, len(candidates)))
-	perFile := map[int]int{}
+	perFile := map[int32]int{}
 	for _, cand := range candidates {
 		if len(hits) >= limit {
 			break
@@ -205,50 +277,60 @@ func (idx *RepoIndex) SearchKeyword(query, pathPrefix string, limit int) []Searc
 		}
 		perFile[c.fileIdx]++
 		f := idx.files[c.fileIdx]
+		lines, err := idx.lines(f)
+		if err != nil {
+			return nil, err
+		}
 		hits = append(hits, SearchHit{
 			Repository: idx.Repository,
 			Commit:     idx.Commit,
 			Path:       f.path,
-			StartLine:  c.startLine,
-			EndLine:    c.endLine,
+			StartLine:  int(c.startLine),
+			EndLine:    int(c.endLine),
 			Matched:    "keyword",
 			Score:      math.Round(cand.score*1000) / 1000,
-			Text:       formatLines(f.lines, c.startLine, c.endLine),
+			Text:       formatLines(lines, int(c.startLine), int(c.endLine)),
 		})
 	}
-	return hits
+	return hits, nil
 }
 
 // SearchExact performs case-insensitive literal substring search over file paths and lines.
-func (idx *RepoIndex) SearchExact(query, pathPrefix string, limit int) (hits []SearchHit, totalMatches int, truncated bool) {
+func (idx *RepoIndex) SearchExact(query, pathPrefix string, limit int) (hits []SearchHit, totalMatches int, truncated bool, err error) {
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if needle == "" {
-		return nil, 0, false
+		return nil, 0, false, nil
 	}
+	var buf []byte
 	for _, f := range idx.files {
 		if pathPrefix != "" && !matchesPrefix(f.path, pathPrefix) {
 			continue
 		}
+		if buf, err = idx.content(f, buf); err != nil {
+			return nil, 0, false, err
+		}
 		pathHit := strings.Contains(strings.ToLower(f.path), needle)
+		// Most files hold no match and are never split into lines.
+		if !pathHit && !bytes.Contains(bytes.ToLower(buf), []byte(needle)) {
+			continue
+		}
+		lines := splitLines(string(buf))
+		hit := func(matched string, start, end int) {
+			hits = append(hits, SearchHit{
+				Repository: idx.Repository, Commit: idx.Commit, Path: f.path,
+				StartLine: start, EndLine: end, Matched: matched, Text: formatLines(lines, start, end),
+			})
+		}
 		if pathHit {
 			totalMatches++
 			if len(hits) < limit {
-				end := min(len(f.lines), 10)
-				hits = append(hits, SearchHit{
-					Repository: idx.Repository,
-					Commit:     idx.Commit,
-					Path:       f.path,
-					StartLine:  1,
-					EndLine:    max(end, 1),
-					Matched:    "path",
-					Text:       formatLines(f.lines, 1, end),
-				})
+				hit("path", 1, max(min(len(lines), 10), 1))
 			} else {
 				truncated = true
 			}
 		}
 		lastIncludedEnd := 0
-		for i, line := range f.lines {
+		for i, line := range lines {
 			if !strings.Contains(strings.ToLower(line), needle) {
 				continue
 			}
@@ -261,30 +343,27 @@ func (idx *RepoIndex) SearchExact(query, pathPrefix string, limit int) (hits []S
 				truncated = true
 				continue
 			}
-			start := max(1, lineNo-2)
-			end := min(len(f.lines), lineNo+2)
-			lastIncludedEnd = end
-			hits = append(hits, SearchHit{
-				Repository: idx.Repository,
-				Commit:     idx.Commit,
-				Path:       f.path,
-				StartLine:  start,
-				EndLine:    end,
-				Matched:    "line",
-				Text:       formatLines(f.lines, start, end),
-			})
+			lastIncludedEnd = min(len(lines), lineNo+2)
+			hit("line", max(1, lineNo-2), lastIncludedEnd)
 		}
 	}
-	return hits, totalMatches, truncated
+	return hits, totalMatches, truncated, nil
 }
 
-// FindFiles returns indexed file paths matching an optional glob or substring pattern.
+// FindFiles returns indexed file paths matching an optional glob or
+// case-insensitive substring. Glob characters can also be literal, as in the
+// route file [...slug].tsx, so a pattern always matches as a substring too.
 func (idx *RepoIndex) FindFiles(pattern string, limit int) (paths []string, total int, truncated bool) {
-	pattern = strings.TrimSpace(pattern)
+	pattern = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(pattern), "./"), "/")
 	lower := strings.ToLower(pattern)
-	isGlob := strings.ContainsAny(pattern, "*?[")
+	glob := func(string) bool { return false }
+	if strings.ContainsAny(pattern, "*?[") {
+		if match, err := casefile.Glob(pattern); err == nil {
+			glob = match
+		}
+	}
 	for _, f := range idx.files {
-		if pattern != "" && !matchFilePattern(f.path, pattern, lower, isGlob) {
+		if !strings.Contains(strings.ToLower(f.path), lower) && !glob(f.path) {
 			continue
 		}
 		total++
@@ -310,12 +389,16 @@ type ReadResult struct {
 }
 
 // ReadCode returns a bounded line slice of one indexed file.
-func (idx *RepoIndex) ReadCode(filePath string, startLine, limit int) (ReadResult, bool) {
+func (idx *RepoIndex) ReadCode(filePath string, startLine, limit int) (ReadResult, bool, error) {
 	i, ok := idx.byPath[filePath]
 	if !ok {
-		return ReadResult{}, false
+		return ReadResult{}, false, nil
 	}
 	f := idx.files[i]
+	lines, err := idx.lines(f)
+	if err != nil {
+		return ReadResult{}, false, err
+	}
 	if startLine < 1 {
 		startLine = 1
 	}
@@ -325,7 +408,7 @@ func (idx *RepoIndex) ReadCode(filePath string, startLine, limit int) (ReadResul
 	if limit > maxReadLines {
 		limit = maxReadLines
 	}
-	if len(f.lines) == 0 || startLine > len(f.lines) {
+	if len(lines) == 0 || startLine > len(lines) {
 		return ReadResult{
 			Repository: idx.Repository,
 			Commit:     idx.Commit,
@@ -333,15 +416,22 @@ func (idx *RepoIndex) ReadCode(filePath string, startLine, limit int) (ReadResul
 			SHA256:     f.sha256,
 			StartLine:  startLine,
 			EndLine:    startLine - 1,
-			TotalLines: len(f.lines),
-		}, true
+			TotalLines: len(lines),
+		}, true, nil
 	}
-	end := min(startLine+limit-1, len(f.lines))
+	end := min(startLine+limit-1, len(lines))
 	var b strings.Builder
 	actualEnd := startLine - 1
-	truncated := end < len(f.lines)
+	truncated := end < len(lines)
 	for ln := startLine; ln <= end; ln++ {
-		formatted := fmt.Sprintf("%d: %s\n", ln, f.lines[ln-1])
+		formatted := fmt.Sprintf("%d: %s\n", ln, lines[ln-1])
+		if len(formatted) > maxReadBytes { // One minified line can be the whole file.
+			cut := maxReadBytes
+			for !utf8.RuneStart(formatted[cut]) {
+				cut--
+			}
+			formatted, truncated = formatted[:cut]+"\n", true
+		}
 		if b.Len()+len(formatted) > maxReadBytes && actualEnd >= startLine {
 			truncated = true
 			break
@@ -356,10 +446,10 @@ func (idx *RepoIndex) ReadCode(filePath string, startLine, limit int) (ReadResul
 		SHA256:     f.sha256,
 		StartLine:  startLine,
 		EndLine:    actualEnd,
-		TotalLines: len(f.lines),
+		TotalLines: len(lines),
 		Truncated:  truncated,
 		Text:       strings.TrimSuffix(b.String(), "\n"),
-	}, true
+	}, true, nil
 }
 
 func splitLines(s string) []string {
@@ -402,34 +492,6 @@ func matchesPrefix(filePath, prefix string) bool {
 		prefix += "/"
 	}
 	return strings.HasPrefix(filePath, prefix)
-}
-
-func matchFilePattern(filePath, pattern, lower string, isGlob bool) bool {
-	if !isGlob {
-		return strings.Contains(strings.ToLower(filePath), lower)
-	}
-	if ok, err := path.Match(pattern, filePath); err == nil && ok {
-		return true
-	}
-	if ok, err := path.Match(pattern, path.Base(filePath)); err == nil && ok {
-		return true
-	}
-	// Support simple prefix/**/suffix globs.
-	if before, after, ok := strings.Cut(pattern, "**"); ok {
-		before = strings.TrimSuffix(before, "/")
-		after = strings.TrimPrefix(after, "/")
-		if before != "" && !matchesPrefix(filePath, before) {
-			return false
-		}
-		if after == "" {
-			return true
-		}
-		if ok, err := path.Match(after, path.Base(filePath)); err == nil && ok {
-			return true
-		}
-		return strings.HasSuffix(filePath, after)
-	}
-	return false
 }
 
 // tokenize splits identifiers on punctuation and CamelCase/acronym boundaries.

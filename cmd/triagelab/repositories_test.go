@@ -48,7 +48,7 @@ func TestGitHubSelectionDryRunUsesWorkspaceRegistry(t *testing.T) {
 func TestManifestEmitsCodeSearchMCPServerWithoutOverridingSandbox(t *testing.T) {
 	var out, errout bytes.Buffer
 	image := "ghcr.io/bondrenai/triagelab@sha256:" + strings.Repeat("a", 64)
-	if code := run(t.Context(), []string{"manifest", "--code-search-image", image}, &out, &errout); code != 0 {
+	if code := run(t.Context(), []string{"manifest", "--code-search-image", image, "--code-search-secret", "github-code-search"}, &out, &errout); code != 0 {
 		t.Fatal(errout.String())
 	}
 	var manifest struct {
@@ -70,7 +70,9 @@ func TestManifestEmitsCodeSearchMCPServerWithoutOverridingSandbox(t *testing.T) 
 			sandboxCount++
 		case "MCPServer":
 			if item.APIVersion == "kagent.dev/v1alpha1" && item.Metadata.Name == "triagelab-code-search" {
-				foundMCP = true
+				deployment, _ := item.Spec["deployment"].(map[string]any)
+				spec, _ := json.Marshal(deployment)
+				foundMCP = strings.Contains(string(spec), `"secretRefs":[{"name":"github-code-search"}]`) && strings.Contains(string(spec), `"memory":"2Gi"`)
 			}
 		case "RemoteMCPServer":
 			if item.Metadata.Name == "triagelab-code-search" && item.Spec["url"] == "http://triagelab-code-search.kagent.svc.cluster.local:8084/mcp" {
@@ -84,6 +86,19 @@ func TestManifestEmitsCodeSearchMCPServerWithoutOverridingSandbox(t *testing.T) 
 	}
 	if sandboxCount != 1 || !foundMCP || !foundRemote || !foundAgentBinding {
 		t.Fatalf("unexpected manifest: sandboxes=%d mcp=%v remote=%v binding=%v", sandboxCount, foundMCP, foundRemote, foundAgentBinding)
+	}
+}
+
+func TestManifestRefusesACodeSearchSecretItCannotAttach(t *testing.T) {
+	image := "ghcr.io/bondrenai/triagelab@sha256:" + strings.Repeat("a", 64)
+	for _, args := range [][]string{
+		{"manifest", "--code-search-secret", "github-code-search"},
+		{"manifest", "--code-search-image", image, "--code-search-secret", "Not A Secret"},
+	} {
+		var out, errout bytes.Buffer
+		if code := run(t.Context(), args, &out, &errout); code != 2 || out.Len() != 0 {
+			t.Errorf("%v -> %d %s", args, code, errout.String())
+		}
 	}
 }
 

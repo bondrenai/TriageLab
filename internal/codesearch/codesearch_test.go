@@ -3,13 +3,17 @@ package codesearch
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bondrenai/TriageLab/internal/casefile"
 	"github.com/bondrenai/TriageLab/internal/coderepo"
@@ -17,17 +21,31 @@ import (
 )
 
 type stubFetcher struct {
-	calls atomic.Int32
-	files map[string][]coderepo.File
+	calls  atomic.Int32
+	files  map[string][]coderepo.File
+	branch atomic.Pointer[string] // what any unpinned ref resolves to
+	hold   chan struct{}          // when set, Fetch waits for it to close
+	err    error
+}
+
+func (f *stubFetcher) Resolve(_ context.Context, entries []coderepo.Entry, selections []coderepo.Selection) ([]casefile.Repository, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	commit := strings.Repeat("a", 40)
+	if branch := f.branch.Load(); branch != nil {
+		commit = *branch
+	}
+	return []casefile.Repository{{Repository: entries[0].Repository.Repository, Ref: selections[0].Ref, Commit: commit}}, nil
 }
 
 func (f *stubFetcher) Fetch(_ context.Context, _ string, entries []coderepo.Entry, selections []coderepo.Selection) ([]coderepo.Snapshot, error) {
 	f.calls.Add(1)
+	if f.hold != nil {
+		<-f.hold
+	}
 	entry := entries[0]
 	commit := selections[0].Ref
-	if commit == "" {
-		commit = strings.Repeat("a", 40)
-	}
 	files := f.files[strings.ToLower(entry.Repository.Repository)]
 	return []coderepo.Snapshot{{
 		Metadata: casefile.Repository{
@@ -249,5 +267,201 @@ func TestServerReloadsUpdatedAllowlist(t *testing.T) {
 	entry, err := srv.resolveEntry("acme/two")
 	if err != nil || entry.Repository.Repository != "acme/two" {
 		t.Fatalf("expected acme/two after config reload, got %+v err=%v", entry, err)
+	}
+}
+
+func newTestServer(t *testing.T, fetcher *stubFetcher, names ...string) *Server {
+	t.Helper()
+	dir := t.TempDir()
+	repos := make([]coderepo.Repository, 0, len(names))
+	for i, name := range names {
+		repos = append(repos, coderepo.Repository{ID: fmt.Sprintf("%08x", i+1), Repository: name})
+	}
+	srv, err := NewServer(writeAllowlist(t, dir, repos), filepath.Join(dir, "cache"), fetcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv
+}
+
+func source(path, content string) coderepo.File {
+	return coderepo.File{Path: path, SHA256: strings.Repeat("1", 64), Content: []byte(content)}
+}
+
+func testIndex(t *testing.T, files ...coderepo.File) *RepoIndex {
+	t.Helper()
+	idx, err := BuildIndex(t.TempDir(), casefile.Repository{Repository: "acme/app", Commit: strings.Repeat("a", 40)}, func(add func(coderepo.File) error) error {
+		for _, file := range files {
+			if err := add(file); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return idx
+}
+
+// A large repository takes longer to index than one tool call may last, so the
+// build has to outlive the calls that gave up on it.
+func TestSlowBuildOutlivesTheCallsThatStoppedWaiting(t *testing.T) {
+	fetcher := &stubFetcher{hold: make(chan struct{}), files: map[string][]coderepo.File{"acme/app": {source("main.go", "package main\n")}}}
+	srv := newTestServer(t, fetcher, "acme/app")
+	srv.wait = time.Millisecond
+	commit := strings.Repeat("b", 40)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := srv.handleReadCode(canceled, ReadCodeInput{Commit: commit, Path: "main.go"}); err == nil {
+		t.Fatal("expected the canceled call to fail")
+	}
+	if _, err := srv.handleReadCode(t.Context(), ReadCodeInput{Commit: commit, Path: "main.go"}); !errors.Is(err, errStillLoading) {
+		t.Fatalf("expected a request to call again, got %v", err)
+	}
+	close(fetcher.hold)
+	srv.wait = 10 * time.Second
+	out, err := srv.handleReadCode(t.Context(), ReadCodeInput{Commit: commit, Path: "main.go"})
+	if err != nil || out.(ReadResult).Text != "1: package main" || fetcher.calls.Load() != 1 {
+		t.Fatalf("finished build: %+v err=%v fetches=%d", out, err, fetcher.calls.Load())
+	}
+}
+
+func TestBranchIsResolvedOnEveryCall(t *testing.T) {
+	fetcher := &stubFetcher{files: map[string][]coderepo.File{"acme/app": {source("main.go", "package main\n")}}}
+	srv := newTestServer(t, fetcher, "acme/app")
+	for _, commit := range []string{strings.Repeat("c", 40), strings.Repeat("d", 40)} {
+		fetcher.branch.Store(&commit)
+		for _, ref := range []string{"main", ""} {
+			out, err := srv.handleFindFiles(t.Context(), FindFilesInput{Commit: ref})
+			if err != nil || out.(FindFilesOutput).Commit != commit {
+				t.Fatalf("ref %q: %+v err=%v", ref, out, err)
+			}
+		}
+	}
+	if fetcher.calls.Load() != 2 {
+		t.Fatalf("expected one build per commit, got %d", fetcher.calls.Load())
+	}
+}
+
+func TestLeastRecentlyUsedIndexIsEvicted(t *testing.T) {
+	fetcher := &stubFetcher{files: map[string][]coderepo.File{"acme/app": {source("main.go", "package main\n")}}}
+	srv := newTestServer(t, fetcher, "acme/app")
+	entry, err := srv.resolveEntry("acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func(n int) {
+		t.Helper()
+		if _, err := srv.loadIndex(t.Context(), entry, fmt.Sprintf("%040x", n), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n := range maxCachedIndexes {
+		load(n)
+	}
+	load(0) // The first index is now the most recently used.
+	load(maxCachedIndexes)
+	fetches := fetcher.calls.Load()
+	if load(0); fetcher.calls.Load() != fetches || len(srv.indexes) != maxCachedIndexes {
+		t.Fatalf("a recently used index was evicted: %d indexes", len(srv.indexes))
+	}
+	if load(1); fetcher.calls.Load() != fetches+1 {
+		t.Fatal("the least recently used index was kept")
+	}
+	// Text size evicts too, but never the index just used.
+	for _, cached := range srv.indexes {
+		cached.index.textBytes = maxCachedText
+	}
+	srv.evictLocked()
+	if len(srv.indexes) != 1 || srv.indexes[cacheKey(entry, fmt.Sprintf("%040x", 1))] == nil {
+		t.Fatalf("text bound kept %d indexes", len(srv.indexes))
+	}
+}
+
+func TestHiddenRepositoryErrorNamesTheMissingCredential(t *testing.T) {
+	srv := newTestServer(t, &stubFetcher{err: errors.New("GitHub returned HTTP 404")}, "acme/private")
+	if _, err := srv.handleFindFiles(t.Context(), FindFilesInput{}); err == nil || !strings.Contains(err.Error(), "token_env") {
+		t.Fatalf("unhelpful error: %v", err)
+	}
+}
+
+func TestFindAndReadFilesWithGlobCharactersInTheirNames(t *testing.T) {
+	idx := testIndex(t,
+		source("web/app/docs/[...slug]/page.tsx", "export default Page\n"),
+		source("services/a/foo/main.go", "package foo\n"),
+		source("foo/root.go", "package foo\n"),
+		source("services/a/foo/deep/no.go", "package deep\n"))
+	for pattern, want := range map[string][]string{
+		"[...slug]":   {"web/app/docs/[...slug]/page.tsx"},
+		"**/foo/*.go": {"foo/root.go", "services/a/foo/main.go"},
+		"FOO/ROOT":    {"foo/root.go"},
+		"*.rb":        nil,
+		"":            {"foo/root.go", "services/a/foo/deep/no.go", "services/a/foo/main.go", "web/app/docs/[...slug]/page.tsx"},
+	} {
+		if got, total, truncated := idx.FindFiles(pattern, 10); !slices.Equal(got, want) || total != len(want) || truncated {
+			t.Errorf("%q: %v total=%d truncated=%v", pattern, got, total, truncated)
+		}
+	}
+	fetcher := &stubFetcher{files: map[string][]coderepo.File{"acme/app": {source("web/app/docs/[...slug]/page.tsx", "export default Page\n")}}}
+	out, err := newTestServer(t, fetcher, "acme/app").handleReadCode(t.Context(), ReadCodeInput{Path: "web/app/docs/[...slug]/page.tsx"})
+	if err != nil || out.(ReadResult).Text != "1: export default Page" {
+		t.Fatalf("read: %+v err=%v", out, err)
+	}
+}
+
+// Files arrive in archive order and their text is read back from disk, so
+// every offset, window and posting must still name the right file.
+func TestSearchLocatesTextAcrossWindowsAndUnorderedFiles(t *testing.T) {
+	var long strings.Builder
+	for i := 1; i <= 200; i++ {
+		if i == 130 {
+			long.WriteString("func reconcileLedger() {}\n")
+			continue
+		}
+		fmt.Fprintf(&long, "filler line %d\n", i)
+	}
+	idx := testIndex(t, source("z/last.go", "package last\n"), source("m/long.go", long.String()), source("a/empty.go", ""), source("a/first.go", "package first\n"))
+	hits, err := idx.SearchKeyword("reconcile ledger", "", 8)
+	if err != nil || len(hits) == 0 {
+		t.Fatalf("keyword: %+v err=%v", hits, err)
+	}
+	for _, hit := range hits {
+		if hit.Path != "m/long.go" || hit.StartLine > 130 || hit.EndLine < 130 || !strings.Contains(hit.Text, "130: func reconcileLedger() {}") {
+			t.Fatalf("keyword hit: %+v", hit)
+		}
+	}
+	if hits, err := idx.SearchKeyword("reconcile ledger", "z", 8); err != nil || len(hits) != 0 {
+		t.Fatalf("path prefix: %+v err=%v", hits, err)
+	}
+	exact, total, truncated, err := idx.SearchExact("RECONCILELEDGER", "", 8)
+	if err != nil || total != 1 || truncated || len(exact) != 1 || exact[0].Path != "m/long.go" || exact[0].StartLine != 128 || exact[0].EndLine != 132 {
+		t.Fatalf("exact: %+v total=%d err=%v", exact, total, err)
+	}
+	for path, want := range map[string]string{"a/first.go": "1: package first", "z/last.go": "1: package last", "a/empty.go": ""} {
+		if got, ok, err := idx.ReadCode(path, 1, 1); err != nil || !ok || got.Text != want {
+			t.Fatalf("read %s: %+v err=%v", path, got, err)
+		}
+	}
+}
+
+func TestLongLinesAndExcerptsStayWithinTheirBudgets(t *testing.T) {
+	idx := testIndex(t, source("dist/app.js", strings.Repeat("é", maxReadBytes)+"\nnext\n"))
+	got, ok, err := idx.ReadCode("dist/app.js", 1, 10)
+	if err != nil || !ok || !got.Truncated || got.EndLine != 1 || len(got.Text) > maxReadBytes || !utf8.ValidString(got.Text) {
+		t.Fatalf("long line: end=%d truncated=%v bytes=%d err=%v", got.EndLine, got.Truncated, len(got.Text), err)
+	}
+
+	hit := func(path string, size int) SearchHit {
+		return SearchHit{Path: path, StartLine: 1, EndLine: 60, Text: strings.Repeat("x", size)}
+	}
+	out := SearchCodeOutput{Results: []SearchQueryResult{
+		{Hits: []SearchHit{hit("a1", 400), hit("a2", 400)}},
+		{Hits: []SearchHit{hit("b1", 400), hit("b2", 100)}},
+	}}
+	trimSearchOutput(&out, 1000)
+	a, b := out.Results[0].Hits, out.Results[1].Hits
+	if a[0].TextOmitted || b[0].TextOmitted || !a[1].TextOmitted || a[1].Text != "" || a[1].Path != "a2" || b[1].TextOmitted {
+		t.Fatalf("excerpts were not kept in rank order: %+v", out)
 	}
 }

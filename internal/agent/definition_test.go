@@ -137,6 +137,7 @@ func TestDeployedMCPServerRendersKMCPAndRemotePair(t *testing.T) {
 			SecretRefs:    []string{"github-token"},
 			ConfigMapRefs: []string{"triagelab-code-search-repos"},
 			Timeout:       "45s",
+			Memory:        "2Gi",
 		},
 	})
 	if err != nil {
@@ -165,6 +166,9 @@ func TestDeployedMCPServerRendersKMCPAndRemotePair(t *testing.T) {
 	if dep["image"] != image || dep["port"] != float64(8084) || dep["cmd"] != "/usr/local/bin/triagelab" {
 		t.Fatalf("unexpected deployment spec: %+v", dep)
 	}
+	if limits := dep["resources"].(map[string]any)["limits"].(map[string]any); limits["memory"] != "2Gi" {
+		t.Fatalf("unexpected limits: %+v", limits)
+	}
 	httpTransport := mcp.Spec["httpTransport"].(map[string]any)
 	if httpTransport["targetPort"] != float64(8084) || httpTransport["path"] != "/mcp" {
 		t.Fatalf("unexpected httpTransport: %+v", httpTransport)
@@ -189,6 +193,7 @@ func TestDeployedMCPServerRendersKMCPAndRemotePair(t *testing.T) {
 	}
 	if !strings.Contains(string(stdioData), `"transportType": "stdio"`) ||
 		!strings.Contains(string(stdioData), `"stdioTransport": {}`) ||
+		!strings.Contains(string(stdioData), `"memory": "512Mi"`) ||
 		!strings.Contains(string(stdioData), `"http://custom-stdio.kagent.svc.cluster.local:3000/mcp"`) {
 		t.Fatalf("unexpected stdio MCPServer manifest: %s", stdioData)
 	}
@@ -207,6 +212,8 @@ func TestDeployedMCPServerRejectsInvalidConfig(t *testing.T) {
 		"bad env name":            {Name: "bad-env", Deployment: &MCPDeployment{Image: image, Env: map[string]string{"1BAD": "x"}}},
 		"duplicate secret ref":    {Name: "dup-sec", Deployment: &MCPDeployment{Image: image, SecretRefs: []string{"s", "s"}}},
 		"dotted name":             {Name: "my.mcp", Deployment: &MCPDeployment{Image: image}},
+		"memory below request":    {Name: "small-mem", Deployment: &MCPDeployment{Image: image, Memory: "100Mi"}},
+		"memory without unit":     {Name: "bad-mem", Deployment: &MCPDeployment{Image: image, Memory: "2000"}},
 		"bad timeout":             {Name: "bad-to", Deployment: &MCPDeployment{Image: image, Timeout: "20m"}},
 	} {
 		t.Run(name, func(t *testing.T) {

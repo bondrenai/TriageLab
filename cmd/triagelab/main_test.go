@@ -117,7 +117,7 @@ func TestSubcommandsDefineOnlyTheirOwnFlags(t *testing.T) {
 		"close":           {"config", "report", "telemetry"},
 		"doctor":          {"config", "telemetry"},
 		"cleanup":         {"config", "report", "telemetry"},
-		"manifest":        {"code-search-image", "workload-image"},
+		"manifest":        {"code-search-image", "code-search-secret", "workload-image"},
 		"agent-manifest":  {"definition", "namespace"},
 		"mcp-manifest":    {"definition", "namespace"},
 		"code-search-mcp": {"cache", "config", "listen", "path"},

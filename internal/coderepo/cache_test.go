@@ -92,7 +92,7 @@ func TestFetchStagesAWholeRepositoryAsACachedBundle(t *testing.T) {
 	}
 	m, bundle := s[0].Metadata, s[0].Bundle
 	if m.Mode != ModeWhole || m.FileCount != 301 || m.Eligible != 302 || m.Skipped != 2 || len(m.TreeSHA256) != 64 ||
-		m.BundleBytes <= 0 || s[0].Files != nil || bundle == nil || bundle.Parts != int((bundle.Bytes+BundlePart-1)/BundlePart) {
+		m.BundleBytes <= 0 || s[0].Files != nil || bundle == nil {
 		t.Fatalf("whole repository snapshot: %+v %+v", m, bundle)
 	}
 	// The bundle on disk is what the snapshot says it is, and holds exactly
@@ -148,13 +148,24 @@ func TestFetchSamplesWithoutACacheAndPastTheWholeRepositoryBounds(t *testing.T) 
 		s[0].Bundle != nil || len(s[0].Files) != MaxFiles {
 		t.Fatalf("sample without a cache: %v %+v", err, s)
 	}
-	// Past the whole repository's file bound, a cache changes nothing.
-	crowded := many(MaxRepositoryFiles+1, 10, "src/file%05d.go")
+	// A large file count alone never forces the sample: grafana/grafana has
+	// more than 25,000 eligible files.
+	crowded := many(26000, 10, "src/file%05d.go")
 	repo := &githubRepo{branch: "main", commit: testCommit, tree: treeListing(testCommit, crowded...), archive: archive(t, crowded...)}
 	s, err = fetchCached(t, &githubFake{repos: map[string]*githubRepo{"Acme/sdk": repo}}, cacheDir(t), []Entry{entry}, []Selection{{ID: entry.ID}})
-	if err != nil || len(s) != 1 || s[0].Metadata.Mode != ModeSample || s[0].Metadata.FileCount != MaxFiles ||
-		s[0].Metadata.Eligible != MaxRepositoryFiles+1 || s[0].Bundle != nil {
-		t.Fatalf("sample past the bounds: %v %+v", err, s)
+	if err != nil || len(s) != 1 || s[0].Metadata.Mode != ModeWhole || s[0].Metadata.FileCount != 26000 || s[0].Bundle == nil {
+		t.Fatalf("whole repository with many files: %v %+v", err, s)
+	}
+	// Past the text bound, the listing alone selects the sample.
+	large := make([]treeEntry, MaxRepositoryBytes/MaxFileBytes+1)
+	for i := range large {
+		large[i] = treeEntry{Path: fmt.Sprintf("src/file%05d.go", i), Mode: "100644", Type: "blob", SHA: strings.Repeat("a", 40), Size: MaxFileBytes}
+	}
+	client := NewClient()
+	client.http.Transport = (&githubFake{repos: map[string]*githubRepo{"Acme/sdk": {branch: "main", commit: testCommit, tree: rawListing(testCommit, false, large...)}}}).transport(t)
+	plan, err := client.plan(t.Context(), entry, Selection{ID: entry.ID}, true)
+	if err != nil || plan.mode != ModeSample || len(plan.eligible) != len(large) {
+		t.Fatalf("plan past the text bound: %v", err)
 	}
 }
 

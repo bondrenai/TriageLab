@@ -23,6 +23,7 @@ export interface MCPDeploymentDefinition {
   secret_refs?: string[];
   config_map_refs?: string[];
   timeout?: string;
+  memory?: string;
 }
 
 export interface MCPServerDefinition {

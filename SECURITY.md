@@ -30,9 +30,13 @@ the backstop if the CLI crashes, loses connectivity, or is killed without cleanu
 
 ## Built-in repository search
 
-The workspace fetches only registered GitHub.com repositories selected for a manual run. It resolves the requested ref to a commit and screens a bounded archive in memory. The GitHub credential stays on the host. The archive download uses a separate, credential-free request to the GitHub codeload host. Scope private tokens to the approved repositories with read access to contents. The workspace registry lives in the private `.repos` directory beside the reports.
+Repository search runs as a separate MCP server, deployed through kagent. The workspace resolves each selected ref to a commit. The server downloads the pinned commit from GitHub, checks every kept file against its git blob id, screens files for credentials, and indexes the rest. Its archive download uses a separate, credential-free request to the GitHub codeload host. Source text and cached archives stay on the server container's temporary disk.
 
-Source and operator-supplied repository roles are untrusted. Embeddings are computed offline inside the sandbox. Source read by the investigator goes to its configured model provider and may remain in the upstream session. Sandbox files and vector caches share the guest's trust boundary with reproduction processes. The report's tree digest records intake provenance. Direct file-read responses in repository-enabled runs are summarized, while process output, commands and model analysis can still quote code. Secret detection and redaction are best effort.
+The code-search endpoint has no authentication. Any pod that can reach its Service can read every registered repository, including private ones. Keep the Service inside the cluster and restrict its ingress to kagent with a NetworkPolicy before registering private source. The server serves only repositories in its allowlist, and that allowlist covers all registered repositories rather than one run's selection. TriageLab stops a run after its investigator reads code from an unselected repository. The check follows the upstream transcript, so it cannot prevent the read.
+
+A token for private repositories reaches the server from a Kubernetes Secret as an environment variable. The allowlist ConfigMap names the variable and never holds the token. Scope tokens to the registered repositories with read access to contents. The workspace registry lives in the private `.repos` directory beside the reports and can also hold a token; the server cannot read that one.
+
+Source and operator-supplied repository roles are untrusted. Source read by the investigator goes to its configured model provider and may remain in the upstream session. The report's tree digest records intake provenance. Saved reports of repository-enabled runs keep direct file reads as digests and searches as paths and line ranges, while process output, commands and model analysis can still quote code. Secret detection and redaction are best effort.
 
 ## Identity and credentials
 

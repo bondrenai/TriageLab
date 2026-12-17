@@ -144,6 +144,7 @@ triagelab manifest [options]
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--code-search-image` | (none) | digest-pinned TriageLab image for the optional triagelab-code-search MCPServer and RemoteMCPServer |
+| `--code-search-secret` | (none) | Kubernetes Secret whose keys become the code-search server's environment variables, for private repositories |
 | `--workload-image` | (none) | digest-pinned replacement tools image |
 
 ## agent-manifest

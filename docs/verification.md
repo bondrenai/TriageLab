@@ -1588,3 +1588,33 @@ validation. CI re-ran on the pushed branch. Not run here: `make race` locally
 (the CI job covers it), the opt-in `integration` and `microvm` jobs, and the
 release workflow. The live pause/resume integration test on the build VM is
 recorded in the next entry.
+
+## Deployed code search on large repositories
+
+On December 16, 2026, the code-search MCP server was checked on a local arm64
+kind cluster (kagent 1.0.0, kmcp 0.4.0) with anonymous access to public
+repositories. The image was built from the working tree and deployed from
+`triagelab manifest --code-search-image`, with one CPU and a 2 GiB limit. One
+pod answered `search_code`, `find_files`, and `read_code` for four repositories
+in turn and kept all four indexes ready:
+
+| Repository | Indexed / eligible files | First search | Exact search after | Process memory after |
+| --- | --- | --- | --- | --- |
+| `getsentry/sentry` | 23,858 / 23,970 | 21.5 s | 0.34 s | 153 MiB |
+| `grafana/grafana` | 25,411 / 25,443 | 19.5 s | 0.44 s | 295 MiB |
+| `kubernetes/kubernetes` | 30,802 / 31,866 | 18.0 s | 0.39 s | 433 MiB |
+| `microsoft/vscode` | 20,611 / 20,703 | 28.9 s | 0.72 s | 553 MiB |
+
+The container's total including the page cache peaked at 1,672 MiB, and the pod
+did not restart. Before this change the first version of the server ran out of
+memory on `getsentry/sentry` with a 512 MiB limit, and indexed 200 of the
+25,443 eligible files of `grafana/grafana`.
+
+Run as a local process, the server also indexed `golang/go`. It refused
+`torvalds/linux`, `elastic/elasticsearch`, and `elastic/kibana`, whose listings
+GitHub cuts short.
+
+Not run: a model-backed investigation that calls these tools through kagent, a
+private repository with a token from a Kubernetes Secret, and a NetworkPolicy on
+the endpoint. The limits on what a report stores and which repositories a run
+may read are covered by unit tests only.

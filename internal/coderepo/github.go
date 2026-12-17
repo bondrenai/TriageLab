@@ -18,9 +18,10 @@ import (
 
 const (
 	githubAPIVersion = "2026-03-10"
-	// maxTreeBytes bounds a recursive tree listing. GitHub stops a listing
-	// at 100,000 entries or 7 MiB, so a complete response always fits.
-	maxTreeBytes = 8 << 20
+	// maxTreeBytes bounds a recursive tree listing. GitHub stops a listing at
+	// 100,000 entries. Its documented 7 MiB limit is not the response size:
+	// kubernetes/kubernetes lists 38,310 entries completely in 12.1 MiB.
+	maxTreeBytes = 64 << 20
 	// requestTimeout bounds one small GitHub API read.
 	requestTimeout = 30 * time.Second
 	// fetchTimeout bounds resolving, listing and downloading every selected
@@ -54,12 +55,11 @@ type File struct {
 }
 
 // Bundle is a whole repository's eligible files as one gzip-compressed tar on
-// the host, ready to be uploaded in parts of at most BundlePart bytes.
+// the host.
 type Bundle struct {
 	Path   string
 	SHA256 string
 	Bytes  int64
-	Parts  int
 }
 
 type Snapshot struct {
@@ -390,7 +390,7 @@ func (c *Client) plan(ctx context.Context, entry Entry, selection Selection, who
 		}
 		text += e.size
 	}
-	if whole && len(p.eligible) <= MaxRepositoryFiles && text <= MaxRepositoryBytes {
+	if whole && text <= MaxRepositoryBytes {
 		p.mode = ModeWhole
 		p.byPath = make(map[string]candidate, len(p.eligible))
 		for _, e := range p.eligible {
@@ -406,8 +406,7 @@ func (c *Client) plan(ctx context.Context, entry Entry, selection Selection, who
 func (p *repositoryPlan) metadata(staged int) casefile.Repository {
 	return casefile.Repository{
 		Repository: p.entry.Repository.Repository, Ref: p.ref, Commit: p.commit, Role: p.selection.Role,
-		WorkspacePath: "/data/workspace/repos/" + p.entry.Repository.Repository,
-		FileCount:     staged, Skipped: p.regular - staged, Eligible: len(p.eligible), Mode: p.mode,
+		FileCount: staged, Skipped: p.regular - staged, Eligible: len(p.eligible), Mode: p.mode,
 	}
 }
 
