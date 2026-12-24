@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // fakeIdP is a minimal OpenID provider: discovery, JWKS, and a token endpoint
@@ -58,9 +59,9 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSONForTest(w, map[string]string{
 			"issuer":                 idp.issuer,
-			"authorization_endpoint": idp.issuer + "/authorize",
-			"token_endpoint":         idp.issuer + "/token",
-			"jwks_uri":               idp.issuer + "/jwks",
+			"authorization_endpoint": idp.server.URL + "/authorize",
+			"token_endpoint":         idp.server.URL + "/token",
+			"jwks_uri":               idp.server.URL + "/jwks",
 		})
 	})
 	mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) { idp.jwks(w) })
@@ -415,6 +416,64 @@ func TestOIDCDiscoveryMismatch(t *testing.T) {
 	config.Issuer = idp.issuer + "/other-realm"
 	if _, err = NewOIDCProvider(context.Background(), config); err == nil {
 		t.Fatal("issuer mismatch accepted at discovery")
+	}
+}
+
+func TestOIDCIssuerWithTrailingSlash(t *testing.T) {
+	idp := newFakeIdP(t)
+	idp.issuer = idp.server.URL + "/"
+	for _, configured := range []string{idp.server.URL, idp.server.URL + "/"} {
+		config := baseOIDCConfig(idp)
+		config.Issuer = configured
+		config, err := config.Validate("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		provider, _, state := beginLogin(t, idp, config)
+		if _, err = provider.FinishLogin(context.Background(), nil, state, idp.expectedCode); err != nil {
+			t.Fatalf("configured %q: %v", configured, err)
+		}
+		// The token must name the issuer exactly as discovery publishes it.
+		provider, _, state = beginLogin(t, idp, config)
+		idp.claims["iss"] = idp.server.URL
+		if _, err = provider.FinishLogin(context.Background(), nil, state, idp.expectedCode); !errors.Is(err, ErrOIDCToken) {
+			t.Fatalf("token from another issuer accepted: %v", err)
+		}
+		delete(idp.claims, "iss")
+	}
+}
+
+func TestOIDCLongUsernamesStayDistinct(t *testing.T) {
+	idp := newFakeIdP(t)
+	config, err := baseOIDCConfig(idp).Validate("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signIn := func(name string) string {
+		provider, _, state := beginLogin(t, idp, config)
+		idp.claims["preferred_username"] = name
+		identity, err := provider.FinishLogin(context.Background(), nil, state, idp.expectedCode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(identity.Username) > 64 || !utf8.ValidString(identity.Username) {
+			t.Fatalf("username %q: %d bytes, valid UTF-8 %t", identity.Username, len(identity.Username), utf8.ValidString(identity.Username))
+		}
+		return identity.Username
+	}
+	if exact := strings.Repeat("a", 64); signIn(exact) != exact {
+		t.Fatal("a name within the limit changed")
+	}
+	long := strings.Repeat("a", 64)
+	first, second := signIn(long+"-first@example.com"), signIn(long+"-second@example.com")
+	if first == second || first != signIn(long+"-first@example.com") {
+		t.Fatalf("long names map to %q and %q", first, second)
+	}
+	// Every alignment of a multi-byte character against the cut.
+	for pad := range 4 {
+		if name := signIn(strings.Repeat("a", pad) + strings.Repeat("😀", 20)); !strings.HasPrefix(name, strings.Repeat("a", pad)+"😀") {
+			t.Fatalf("shortened name %q lost its readable start", name)
+		}
 	}
 }
 

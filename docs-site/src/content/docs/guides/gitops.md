@@ -170,7 +170,8 @@ poll. Existing evidence/approval checks run again before a new launch.
   automatic purge or conversion of UI-owned connections.
 - Missing Secrets or procedures, invalid configuration, and API read failures
   stop affected managed flows; an unreadable resource list stops all managed
-  flows. The workspace retries and resumes them after recovery. Local
+  flows. Name resources with at most 63 lowercase letters, digits, and hyphens;
+  a connection with another valid Kubernetes name is reported but not started. The workspace retries and resumes them after recovery. Local
   connections are unaffected. A status-write failure alone does not stop an
   otherwise valid flow; it is logged and retried.
 - Already launched investigations keep the existing run limits and cleanup

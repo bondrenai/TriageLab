@@ -77,6 +77,53 @@ func TestZendeskOAuthRoutes(t *testing.T) {
 	}
 }
 
+func TestRefusedZendeskCallbackKeepsTheInitiator(t *testing.T) {
+	s := newTestServer(t, nil)
+	seedTickets(t, s, zendeskConnection, ticketflow.Config{
+		Subdomain: "example", ClientID: "triagelab-local", RedirectURI: "http://127.0.0.1:8080" + ticketflow.OAuthCallbackPath,
+		Policy: ticketflow.Policy{Tag: "reproduce"},
+	})
+	call := func(method, path string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://127.0.0.1:8080"+path, nil)
+		r.Header.Set("X-TriageLab-Request", "1")
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	w := call("POST", "/api/tickets/c/"+zendeskConnection+"/oauth/start", adminCookie(s))
+	var body map[string]string
+	cookies := w.Result().Cookies()
+	if json.Unmarshal(w.Body.Bytes(), &body) != nil || len(cookies) != 1 {
+		t.Fatalf("authorize: %d %s", w.Code, w.Body)
+	}
+	u, err := url.Parse(body["url"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback := func(state string) int {
+		return call("GET", ticketflow.OAuthCallbackPath+"?"+url.Values{"state": {state}, "error": {"access_denied"}}.Encode(), cookies[0]).Code
+	}
+	if code := callback("stale-state"); code != 400 {
+		t.Fatalf("stale state: %d", code)
+	}
+	if code := callback(u.Query().Get("state")); code != 303 {
+		t.Fatalf("genuine callback: %d", code)
+	}
+	entries, err := s.readAuditEntries(2)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("audit: %+v %v", entries, err)
+	}
+	for _, entry := range entries {
+		if entry.Action != "ticket.oauth.finish" || entry.Actor != "admin" {
+			t.Errorf("authorization lost its initiator: %+v", entry)
+		}
+	}
+	if len(s.oauthInitiators) != 0 {
+		t.Error("finished authorization kept its initiator")
+	}
+}
+
 func TestZendeskReturnAllowsTopLevelTicketNavigation(t *testing.T) {
 	s := newTestServer(t, nil)
 	for _, test := range []struct {

@@ -23,6 +23,8 @@ import (
 	"github.com/bondrenai/TriageLab/internal/agent"
 	"github.com/bondrenai/TriageLab/internal/casefile"
 	"github.com/bondrenai/TriageLab/internal/kagent"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 const maxRounds = 32
@@ -42,6 +44,9 @@ var ErrBusy = errors.New("investigation is active in another operation")
 // ErrRetentionUnsupported means the connected kagent controller is a release
 // build without the TriageLab fork's durable suspended-sandbox retention.
 var ErrRetentionUnsupported = errors.New("this kagent controller does not retain suspended sandboxes; pausing requires the TriageLab controller fork")
+
+// ErrSteerPending means queued steering will start the next round first.
+var ErrSteerPending = errors.New("steering is pending for this round; pause after the next round starts")
 
 // State is the private lifecycle journal. It contains no credentials, imported
 // case text, process output, or model replies. Reports are evidence views, not
@@ -71,6 +76,24 @@ type State struct {
 	// created. It gates every pause path and rebuilds the exact sandbox
 	// creation request, so resume and close never re-probe.
 	Retention bool `json:"retention,omitempty"`
+	// SandboxDeadline is the earliest time kagent may delete the active sandbox.
+	SandboxDeadline time.Time `json:"sandbox_deadline,omitzero"`
+}
+
+// sandboxDeadline is computed just before the request that starts a sandbox
+// lifetime, so it never falls after the deadline kagent enforces.
+func sandboxDeadline(c Config) time.Time {
+	return time.Now().UTC().Round(0).Add(time.Duration(c.SandboxTTL) * time.Second)
+}
+
+// steerBudget is the time a steered round may use: a full round, or what the
+// sandbox's fixed lifetime leaves after the cleanup allowance.
+func steerBudget(state *State) time.Duration {
+	budget := time.Duration(state.Config.InvestigationTimeout) * time.Second
+	if state.SandboxDeadline.IsZero() {
+		return budget
+	}
+	return min(budget, time.Until(state.SandboxDeadline)-2*time.Duration(state.Config.RequestTimeout)*time.Second)
 }
 
 func readJSON(name string, limit int64, target any, strict bool) error {
@@ -103,8 +126,18 @@ func readJSON(name string, limit int64, target any, strict bool) error {
 
 // LoadState reads a bounded lifecycle record without contacting upstream.
 func LoadState(dir string) (State, error) {
-	var state State
-	if err := readJSON(filepath.Join(dir, "lifecycle.json"), 128<<10, &state, true); err != nil {
+	// Runs journaled before code search moved to MCP recorded one more setting.
+	var journal struct {
+		State
+		Config struct {
+			Config
+			RepositoryTemplate string `json:"repository_template"`
+		} `json:"config"`
+	}
+	err := readJSON(filepath.Join(dir, "lifecycle.json"), 128<<10, &journal, true)
+	state := journal.State
+	state.Config = journal.Config.Config
+	if err != nil {
 		return state, err
 	}
 	if state.Version != 1 || state.RunID == "" || state.Round < 1 || state.Round > maxRounds {
@@ -224,6 +257,13 @@ func RequestPause(dir string) error {
 	if !state.Retention {
 		return ErrRetentionUnsupported
 	}
+	// A pause settles before a steer and keeps the round, which would leave the
+	// steer's approval bound to a round that must resume with other input.
+	if _, steered, err := steerRequested(dir, &state); err != nil {
+		return err
+	} else if steered {
+		return ErrSteerPending
+	}
 	unlock, err := lockRun(dir)
 	if err == nil {
 		unlock()
@@ -298,6 +338,9 @@ func RequestSteerWithReserve(dir string, added casefile.Case, actor string, rese
 	}
 	if state.Round >= maxRounds {
 		return fmt.Errorf("investigation reached the %d round limit; let it finish or stop it", maxRounds)
+	}
+	if steerBudget(&state) < time.Duration(state.Config.ProcessTimeout)*time.Second {
+		return fmt.Errorf("the remaining sandbox lifetime is too short for another round; let the investigation finish or stop it")
 	}
 	if paused, err := pauseRequested(dir, &state); err != nil {
 		return err
@@ -687,7 +730,8 @@ func (i *Investigator) steerRound(parent context.Context, activeCtx *context.Con
 		prior.Rounds = nil
 		history = append(history, prior)
 	}
-	nextCtx, nextCancel := context.WithTimeout(parent, time.Duration(i.Config.InvestigationTimeout)*time.Second)
+	// The next round keeps the run's span but not the settled round's deadline.
+	nextCtx, nextCancel := context.WithTimeout(trace.ContextWithSpan(parent, trace.SpanFromContext(settleCtx)), steerBudget(state))
 	*extraCancels = append(*extraCancels, nextCancel)
 	*activeCtx = nextCtx
 
@@ -948,6 +992,7 @@ func (i *Investigator) Resume(parent context.Context, added casefile.Case, dir s
 		state.Round++
 		state.Phase, state.TaskID, state.PauseReady, state.ContinuationDigest = "resuming", "", false, digest
 		state.MessageID = fmt.Sprintf("%s-round-%d", state.RunID, state.Round)
+		state.SandboxDeadline = sandboxDeadline(state.Config)
 		if err := saveState(dir, &state); err != nil {
 			return result, err
 		}
@@ -985,6 +1030,8 @@ func (i *Investigator) Resume(parent context.Context, added casefile.Case, dir s
 					result.Status = StatusTimedOut
 				}
 			}
+			state.Phase = "closing"
+			returnErr = errors.Join(returnErr, saveState(dir, &state))
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 90*time.Second)
 			if returnErr != nil && state.TaskID != "" {
 				captureCtx, captureCancel := context.WithTimeout(cleanupCtx, 20*time.Second)
@@ -995,7 +1042,7 @@ func (i *Investigator) Resume(parent context.Context, added casefile.Case, dir s
 			}
 			i.Cleanup(cleanupCtx, result)
 			cleanupCancel()
-			state.Phase = "closing"
+			_ = os.Remove(filepath.Join(dir, "steer-request.json"))
 			if cleanupComplete(result) {
 				state.Phase = "closed"
 			}
@@ -1106,6 +1153,11 @@ func (i *Investigator) cancelLifecycle(dir string, state *State, r *Report, caus
 	return errors.Join(cause, saveState(dir, state), i.persist(dir, r), i.archiveRound(dir, state, r))
 }
 
+// finished reports a status that records how a run's own work ended.
+func finished(status Status) bool {
+	return slices.Contains([]Status{StatusCompleted, StatusError, StatusInterrupted, StatusTimedOut}, status)
+}
+
 // Close releases retained resources using the private journal, including after
 // process restart or an uncertain invocation. It never invokes an investigator.
 func (i *Investigator) Close(parent context.Context, dir string) (*Report, error) {
@@ -1153,7 +1205,7 @@ func (i *Investigator) Close(parent context.Context, dir string) (*Report, error
 		// Cleanup was committed before its report write. Reconcile that write
 		// after a crash without repeating upstream operations or turning a
 		// completed investigation into a different outcome.
-		if !slices.Contains([]Status{StatusCompleted, StatusError, StatusInterrupted, StatusTimedOut, StatusClosed}, r.Status) {
+		if !finished(r.Status) {
 			r.Status = StatusClosed
 		}
 		if r.Cleanup == nil {
@@ -1187,7 +1239,13 @@ func (i *Investigator) Close(parent context.Context, dir string) (*Report, error
 	if cleanupComplete(r) {
 		state.Phase = "closed"
 	}
-	r.Status, r.FinishedAt = Status(state.Phase), stampTime()
+	// Releasing the resources of a finished run does not change its result.
+	if !finished(r.Status) || r.FinishedAt == nil {
+		r.FinishedAt = stampTime()
+	}
+	if !finished(r.Status) {
+		r.Status = Status(state.Phase)
+	}
 	writeErr := errors.Join(saveState(dir, &state), i.persist(dir, r))
 	if state.Phase != "closed" {
 		return r, errors.Join(fmt.Errorf("investigation cleanup is incomplete; retry close"), writeErr)

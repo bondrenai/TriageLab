@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createAccount, createClient, getSession, listAccounts, listClients, removeAccount, removeClient,
   rotateClientSecret, setAccountPassword, signIn, signOut, updateAccount, updateClient,
-  type Role, type Scope,
+  type IssuedSecret, type Role, type Scope,
 } from "../lib/auth";
 import { queryKeys } from "../lib/query-keys";
 
@@ -85,9 +85,16 @@ export function useUpdateClient() {
   });
 }
 
-export function useRotateClientSecret() {
+/** The old secret is already dead, so onIssued runs before the refresh and even if the calling row unmounts. */
+export function useRotateClientSecret(onIssued: (issued: IssuedSecret) => void) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: rotateClientSecret, onSuccess: refreshClients(client) });
+  return useMutation({
+    mutationFn: rotateClientSecret,
+    onSuccess: issued => {
+      onIssued(issued);
+      return refreshClients(client)();
+    },
+  });
 }
 
 export function useRemoveClient() {

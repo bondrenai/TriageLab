@@ -4,7 +4,7 @@ import { Button, ButtonLink, ErrorPlate, Loading, PageTitle, Panel, Stamp, type 
 import { useTicketAction, useTicketWorkspace, useZendeskOAuth } from "../hooks/use-tickets";
 import { useSession } from "../hooks/use-auth";
 import { roleAtLeast } from "../lib/auth";
-import { orderedProcedures, ticketReference } from "../lib/tickets";
+import { foreignReferenceMessage, orderedProcedures, ticketReference } from "../lib/tickets";
 import type { TicketAction, TicketCase, TicketConnectionView, TicketSettings, TicketSource } from "../lib/types/ticket";
 import { TicketProcedureEditor } from "./TicketProcedureEditor";
 
@@ -207,6 +207,7 @@ function ConnectionSection({ connection, canAct, isAdmin, oauthResult }: {
 }) {
   const mutation = useTicketAction();
   const [id, setID] = useState("");
+  const [referenceError, setReferenceError] = useState("");
   const [selected, setSelected] = useState("");
   const [preview, setPreview] = useState<TicketCase>();
   const [editProcedure, setEditProcedure] = useState(false);
@@ -233,7 +234,10 @@ function ConnectionSection({ connection, canAct, isAdmin, oauthResult }: {
 
   function inspect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    perform({ connection: connection.id, id: ticketReference(source, id), action: "preview" });
+    const reference = ticketReference(source, connection.account, id);
+    setReferenceError(reference === undefined ? foreignReferenceMessage(connection.account) : "");
+    if (reference === undefined) return;
+    perform({ connection: connection.id, id: reference, action: "preview" });
   }
 
   return <>
@@ -251,15 +255,16 @@ function ConnectionSection({ connection, canAct, isAdmin, oauthResult }: {
         </li>)}</ol>
         {connection.connected && canAct && <form className="ticket-form" onSubmit={inspect}>
           <div><label className="field-label" htmlFor={`ticket-id-${connection.id}`}>{source === "jira" ? "Jira issue key, URL, or id" : source === "gitlab" ? "GitLab issue number or URL" : source === "bondren" ? "Bondren issue ID or number" : source === "linear" ? "Linear issue number" : source === "github" ? "GitHub issue number" : "Zendesk ticket ID"}</label>
-            <input className="field" id={`ticket-id-${connection.id}`} inputMode={source === "bondren" || source === "jira" || source === "gitlab" ? undefined : "numeric"} pattern={source === "bondren" || source === "jira" || source === "gitlab" ? undefined : "[1-9][0-9]{0,18}"} maxLength={source === "bondren" || source === "jira" ? 512 : source === "gitlab" ? 320 : 19} required disabled={mutation.isPending} value={id} onChange={event => setID(event.currentTarget.value)} />
+            <input className="field" id={`ticket-id-${connection.id}`} inputMode={source === "bondren" || source === "jira" || source === "gitlab" ? undefined : "numeric"} pattern={source === "bondren" || source === "jira" || source === "gitlab" ? undefined : "[1-9][0-9]{0,18}"} maxLength={source === "bondren" || source === "jira" ? 512 : source === "gitlab" ? 320 : 19} required disabled={mutation.isPending} value={id} onChange={event => { setID(event.currentTarget.value); setReferenceError(""); }} />
             {source === "jira" && <p className="field-help">Enter an issue key like OPS-42, paste the issue URL, or use the numeric issue id.</p>}
             {source === "gitlab" && <p className="field-help">Paste the issue URL or use the numeric issue number.</p>}
-            {source === "bondren" && <p className="field-help">Paste the issue ID from the Bondren issue URL, the issue URL itself, or the issue number.</p>}</div>
+            {source === "bondren" && <p className="field-help">Paste the issue ID from the Bondren issue URL, the issue URL itself, or the issue number.</p>}
+            {referenceError && <p className="field-error" role="alert">{referenceError}</p>}</div>
           <Button type="submit" variant="primary" disabled={mutation.isPending}>Preview {kind}</Button>
         </form>}
       </div>
     </Panel>
-    {editProcedure && connection.procedure && !connection.managed_by && <TicketProcedureEditor key={connection.account} connection={connection.id} version={connection.procedure}
+    {editProcedure && connection.procedure && !connection.managed_by && <TicketProcedureEditor key={connection.account} connection={connection.id} account={connection.account} version={connection.procedure}
       source={connection.source} connected={connection.connected} template={connection.settings.template} clarificationLimit={connection.settings.clarification_limit}
       autoRunsAllowed={connection.settings.auto_runs_allowed}
       commentsAllowed={connection.settings.investigation_comments || connection.settings.internal_notes}

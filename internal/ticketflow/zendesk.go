@@ -3,6 +3,7 @@ package ticketflow
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,26 @@ var subdomain = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 var attachmentHost = regexp.MustCompile(`^p[0-9]+\.zdusercontent\.com$`)
 
 var ErrChanged = errors.New("ticket changed; refresh it before taking action")
+
+// notSentError marks a comment failure from before the write left for the
+// source. Only these failures release a delivery reservation for another
+// attempt; a failure at or after sending stays uncertain.
+type notSentError struct{ error }
+
+func (e notSentError) Unwrap() error { return e.error }
+
+func notSent(err error) bool {
+	var marked notSentError
+	return errors.As(err, &marked)
+}
+
+// compareCreated orders comments oldest first by their validated creation
+// times, with the ID as a stable tie-break.
+func compareCreated(a, aID, b, bID string) int {
+	at, _ := time.Parse(time.RFC3339Nano, a)
+	bt, _ := time.Parse(time.RFC3339Nano, b)
+	return cmp.Or(at.Compare(bt), strings.Compare(aID, bID))
+}
 
 type field struct {
 	ID    int64 `json:"id"`
@@ -53,6 +74,8 @@ type ticket struct {
 	URL              string    `json:"-"`
 	// uuid carries the Linear issue UUID to comment writes; it never serializes.
 	uuid string
+	// noPortal marks a Jira issue whose project has no customer portal.
+	noPortal bool
 }
 
 type attachment struct {
@@ -128,7 +151,7 @@ var errRejectedAccess = errors.New("Zendesk rejected the OAuth access token")
 func (z *zendesk) requestAuthorized(ctx context.Context, method, target string, body []byte, limit int64) ([]byte, error) {
 	token, err := z.oauth.access(ctx)
 	if err != nil {
-		return nil, err
+		return nil, notSentError{err}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
@@ -284,7 +307,7 @@ func attachmentPath(path string) bool {
 
 func (z *zendesk) postComment(ctx context.Context, t ticket, message string, public bool) (int64, error) {
 	if z.oauth.scope != zendeskWriteScopes {
-		return 0, ErrOAuthRequired
+		return 0, notSentError{ErrOAuthRequired}
 	}
 	body, err := json.Marshal(map[string]any{"ticket": map[string]any{
 		"safe_update": true, "updated_stamp": t.Updated,
@@ -312,6 +335,11 @@ func (z *zendesk) postComment(ctx context.Context, t ticket, message string, pub
 		return 0, errors.New("Zendesk did not confirm the ticket update")
 	}
 	if public {
+		for _, event := range result.Audit.Events {
+			if event.Type == "Comment" && event.Public != nil && !*event.Public {
+				return 0, errors.New("Zendesk stored the reply as a private comment")
+			}
+		}
 		return 0, nil
 	}
 	var id int64

@@ -120,13 +120,22 @@ func (c *Client) read(ctx context.Context, target, token, accept string, max int
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GitHub repository request returned HTTP %d", res.StatusCode)
+		return nil, fmt.Errorf("GitHub repository request returned HTTP %d%s", res.StatusCode, rateLimitHint(res))
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, max+1))
 	if err != nil || int64(len(data)) > max {
 		return nil, errors.New("GitHub repository response was incomplete or oversized")
 	}
 	return data, nil
+}
+
+// rateLimitHint explains a refusal that GitHub marks as a rate limit.
+func rateLimitHint(res *http.Response) string {
+	if res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusForbidden &&
+		(res.Header.Get("X-RateLimit-Remaining") == "0" || res.Header.Get("Retry-After") != "") {
+		return ": GitHub's rate limit was reached; try again later, or configure a token for this repository to raise the limit"
+	}
+	return ""
 }
 
 func (c *Client) defaultBranch(ctx context.Context, repo, token string) (string, error) {
@@ -497,7 +506,7 @@ func (c *Client) archive(ctx context.Context, p *repositoryPlan, budget *archive
 	}
 	redirect.Body.Close()
 	if redirect.StatusCode != http.StatusFound {
-		return nil, fmt.Errorf("GitHub archive request returned HTTP %d", redirect.StatusCode)
+		return nil, fmt.Errorf("GitHub archive request returned HTTP %d%s", redirect.StatusCode, rateLimitHint(redirect))
 	}
 	target, err := url.Parse(redirect.Header.Get("Location"))
 	if err != nil || target.Scheme != "https" || target.Host != "codeload.github.com" || target.User != nil || target.Fragment != "" ||

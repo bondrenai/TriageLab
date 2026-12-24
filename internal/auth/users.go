@@ -217,7 +217,8 @@ func (s *Store) Lookup(username string) (User, bool, error) {
 }
 
 // Authenticate verifies a local password login. Missing accounts and wrong
-// passwords are indistinguishable to callers.
+// passwords are indistinguishable to callers, including by response time: an
+// account that cannot sign in still costs one key derivation.
 func (s *Store) Authenticate(username, password string) (User, bool) {
 	s.mu.Lock()
 	err := s.reloadIfChangedLocked()
@@ -227,10 +228,12 @@ func (s *Store) Authenticate(username, password string) (User, bool) {
 		user, ok = s.users[username]
 	}
 	s.mu.Unlock()
-	if err != nil || !ok || user.Disabled || user.PasswordHash == "" {
-		return User{}, false
+	usable := err == nil && ok && !user.Disabled && user.PasswordHash != ""
+	encoded := user.PasswordHash
+	if !usable {
+		encoded = unusablePasswordHash
 	}
-	if !VerifyPassword(user.PasswordHash, password) {
+	if !VerifyPassword(encoded, password) || !usable {
 		return User{}, false
 	}
 	return user, true
@@ -269,8 +272,7 @@ func (s *Store) Create(username, password string, role Role) error {
 			return fmt.Errorf("the user file holds at most %d accounts", maxUsers)
 		}
 		now := time.Now().UTC()
-		s.users[username] = User{Username: username, Role: role, PasswordHash: hash, CreatedAt: now, UpdatedAt: now}
-		return s.saveLocked()
+		return s.commitLocked(username, &User{Username: username, Role: role, PasswordHash: hash, CreatedAt: now, UpdatedAt: now})
 	})
 }
 
@@ -297,8 +299,7 @@ func (s *Store) SetPassword(username, password string) error {
 			return ErrUserNotFound
 		}
 		user.PasswordHash, user.UpdatedAt = encoded, time.Now().UTC()
-		s.users[username] = user
-		return s.saveLocked()
+		return s.commitLocked(username, &user)
 	})
 }
 
@@ -339,12 +340,10 @@ func (s *Store) ChangeAccount(username string, change AccountChange) error {
 			return ErrLastAdmin
 		}
 		if change.Remove {
-			delete(s.users, username)
-		} else {
-			user.UpdatedAt = time.Now().UTC()
-			s.users[username] = user
+			return s.commitLocked(username, nil)
 		}
-		return s.saveLocked()
+		user.UpdatedAt = time.Now().UTC()
+		return s.commitLocked(username, &user)
 	})
 }
 
@@ -407,6 +406,27 @@ func (s *Store) EnabledLogin() bool {
 		}
 	}
 	return false
+}
+
+// commitLocked replaces one account, or removes it when next is nil, and
+// saves. A failed save restores the previous entry, so memory never grants
+// access that the file does not.
+func (s *Store) commitLocked(username string, next *User) error {
+	previous, existed := s.users[username]
+	if next == nil {
+		delete(s.users, username)
+	} else {
+		s.users[username] = *next
+	}
+	err := s.saveLocked()
+	if err != nil {
+		if existed {
+			s.users[username] = previous
+		} else {
+			delete(s.users, username)
+		}
+	}
+	return err
 }
 
 func (s *Store) saveLocked() error {

@@ -444,6 +444,54 @@ func TestFetchRefusesRepositoryWithNothingToStageBeforeDownloading(t *testing.T)
 	}
 }
 
+func TestIncludeGlobNamesADefaultExcludedDirectory(t *testing.T) {
+	files := []fixtureEntry{
+		file("src/go/build/build.go", "package build"), file("src/go/build/node_modules/dep.js", "dep"),
+		file("src/go/build/.git/config", "[core]"), file("src/go/build/.aws/config", "[default]"), file("src/go/build/.env", "A=b"),
+		file("src/cmd/dist/main.go", "package main"), file("src/go/ast/ast.go", "package ast"),
+	}
+	for _, tc := range []struct{ include, exclude, want []string }{
+		{nil, nil, []string{"src/go/ast/ast.go"}},
+		{[]string{"src/**"}, nil, []string{"src/go/ast/ast.go"}},
+		{[]string{"src/go/build/**", "src/go/ast/**"}, nil, []string{"src/go/ast/ast.go", "src/go/build/build.go"}},
+		{[]string{"**/dist/*.go", "src/go/build/**"}, []string{"src/go/build/**"}, []string{"src/cmd/dist/main.go"}},
+		{[]string{"src/go/build/.git/**", "src/go/build/.aws/**", "src/go/ast/**"}, nil, []string{"src/go/ast/ast.go"}},
+	} {
+		entry := Entry{Repository: Repository{ID: "a1b2c3d4", Repository: "Acme/sdk", Include: tc.include, Exclude: tc.exclude}}
+		s, err := fetch(t, &githubFake{repos: map[string]*githubRepo{"Acme/sdk": repository(t, files...)}}, []Entry{entry}, []Selection{{ID: entry.ID}})
+		if err != nil || !slices.Equal(paths(s[0].Files), tc.want) {
+			t.Errorf("include %q exclude %q: %v err=%v", tc.include, tc.exclude, s, err)
+		}
+	}
+}
+
+func TestRateLimitedRequestSaysSo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status  int
+		header  string
+		value   string
+		limited bool
+	}{
+		"exhausted quota":   {403, "X-RateLimit-Remaining", "0", true},
+		"secondary limit":   {403, "Retry-After", "60", true},
+		"too many requests": {429, "", "", true},
+		"forbidden":         {403, "X-RateLimit-Remaining", "12", false},
+		"not found":         {404, "X-RateLimit-Remaining", "0", false},
+	} {
+		c := NewClient()
+		c.http.Transport = transportFunc(func(*http.Request) (*http.Response, error) {
+			res := response(tc.status, []byte("private error"))
+			res.Header.Set(tc.header, tc.value)
+			return res, nil
+		})
+		entry := configuredEntry()
+		_, err := c.Resolve(t.Context(), []Entry{entry}, []Selection{{ID: entry.ID, Ref: "main"}})
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", tc.status)) || strings.Contains(err.Error(), "rate limit") != tc.limited {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestFetchRejectsIncompleteOrInvalidListings(t *testing.T) {
 	object := strings.Repeat("a", 40)
 	one := treeEntry{Path: "src/app.go", Mode: "100644", Type: "blob", SHA: object, Size: 12}

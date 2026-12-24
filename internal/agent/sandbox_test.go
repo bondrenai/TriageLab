@@ -92,7 +92,7 @@ func TestEgressPolicyRendersNativeDestinations(t *testing.T) {
 		Name: "pypi-egress",
 		Destinations: []EgressDestination{
 			{Origin: "https://pypi.org"},
-			{Origin: "https://*.example.com:8443", Header: "Authorization", Prefix: "Bearer ", SecretName: "egress-token", SecretKey: "value"},
+			{Origin: "https://api.example.com:8443", Header: "Authorization", Prefix: "Bearer ", SecretName: "egress-token", SecretKey: "value"},
 		},
 	})
 	if err != nil {
@@ -122,7 +122,7 @@ func TestEgressPolicyRendersNativeDestinations(t *testing.T) {
 		t.Fatalf("unexpected plain destination: %s", data)
 	}
 	auth := object.Spec.Destinations[1].Authentication
-	if object.Spec.Destinations[1].Origin != "https://*.example.com:8443" || auth == nil ||
+	if object.Spec.Destinations[1].Origin != "https://api.example.com:8443" || auth == nil ||
 		auth.Header != "Authorization" || auth.Prefix != "Bearer " ||
 		auth.SecretKeyRef.Name != "egress-token" || auth.SecretKeyRef.Key != "value" {
 		t.Fatalf("unexpected authenticated destination: %s", data)
@@ -154,6 +154,19 @@ func TestEgressPolicyRejectsInvalidDestinations(t *testing.T) {
 			"unpaired secret": func(d *EgressPolicyDefinition) {
 				d.Destinations[0].Header, d.Destinations[0].SecretName = "Authorization", "token"
 			},
+			"header without secret": func(d *EgressPolicyDefinition) { d.Destinations[0].Header = "Authorization" },
+			"host header": func(d *EgressPolicyDefinition) {
+				d.Destinations[0].Header, d.Destinations[0].SecretName, d.Destinations[0].SecretKey = "Host", "token", "value"
+			},
+			"content length header": func(d *EgressPolicyDefinition) {
+				d.Destinations[0].Header, d.Destinations[0].SecretName, d.Destinations[0].SecretKey = "Content-Length", "token", "value"
+			},
+			"control character in prefix": func(d *EgressPolicyDefinition) {
+				d.Destinations[0] = EgressDestination{Origin: "https://example.com", Header: "Authorization", Prefix: "Bearer\n", SecretName: "token", SecretKey: "value"}
+			},
+			"wildcard with authentication": func(d *EgressPolicyDefinition) {
+				d.Destinations[0] = EgressDestination{Origin: "https://*.example.com", Header: "Authorization", SecretName: "token", SecretKey: "value"}
+			},
 			"auth without header": func(d *EgressPolicyDefinition) {
 				d.Destinations[0].SecretName, d.Destinations[0].SecretKey = "token", "value"
 			},
@@ -173,12 +186,22 @@ func TestEgressPolicyRejectsInvalidDestinations(t *testing.T) {
 	}
 }
 
-func TestValidOriginsIncludeIPsAndLeftmostWildcards(t *testing.T) {
+func TestOriginsMatchTheEgressPolicyResource(t *testing.T) {
+	label := strings.Repeat("a", 63)
 	for _, origin := range []string{
-		"https://pypi.org", "http://10.0.0.1", "https://*.example.com", "https://example.com:8080",
+		"https://pypi.org", "http://registry", "https://*.example.com", "https://*.eu.example.com:8443", "https://example.com:8080", "https://10.example.com",
+		"https://" + strings.Repeat(label+".", 3) + strings.Repeat("a", 61),
 	} {
 		if err := validOrigin(origin); err != nil {
-			t.Fatalf("valid origin %q rejected: %v", origin, err)
+			t.Errorf("valid origin %q rejected: %v", origin, err)
+		}
+	}
+	for _, origin := range []string{
+		"http://10.0.0.1", "https://10.0.0.5:8443", "https://[2001:db8::1]", "https://*.com", "https://example.1com", "https://example.com:", "https://example.com:0443",
+		"HTTPS://example.com", "https://example.com#", "https://example.com?", "https://" + strings.Repeat(label+".", 5) + "com",
+	} {
+		if err := validOrigin(origin); err == nil {
+			t.Errorf("origin %q accepted", origin)
 		}
 	}
 }

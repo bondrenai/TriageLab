@@ -35,6 +35,8 @@ var (
 	ErrNotFound = errors.New("ticket case not found")
 	ErrBlocked  = errors.New("ticket is not ready for this action")
 	ErrStorage  = errors.New("ticket state could not be saved; restart the service before trying again")
+	// ErrCaseLimit leaves the saved case unchanged and the connection usable.
+	ErrCaseLimit = fmt.Errorf("%w: the case exceeds the storage limit", ErrBlocked)
 )
 
 type Fact struct {
@@ -262,6 +264,24 @@ func (f *Flow) checkSavedProcedure() error {
 	return nil
 }
 
+// CheckConfig reports whether this connection could reopen with new settings:
+// its credential must resolve and, for the same account, the saved procedures
+// must stay within the new limits. The open flow and its state do not change.
+func (f *Flow) CheckConfig(config Config) error {
+	if err := config.validate(); err != nil {
+		return err
+	}
+	token, err := resolveToken(config)
+	if err != nil {
+		return err
+	}
+	saved := f.savedProcedure.Load()
+	if saved == nil || SourceAccount(config) != f.Account() {
+		return nil
+	}
+	return newFlow(config, f.source, f.store, f.runtime, []string{token}).validateProcedureSet(*saved)
+}
+
 func (f *Flow) Provider() string { return f.provider }
 func (f *Flow) Account() string  { return f.source.account() }
 func (f *Flow) OAuthStatus() OAuthStatus {
@@ -403,6 +423,9 @@ func (f *Flow) begin() error {
 
 func (f *Flow) save(c Case) error {
 	if err := f.store.save(c); err != nil {
+		if errors.Is(err, errCaseRejected) {
+			return ErrCaseLimit
+		}
 		f.broken = true
 		return ErrStorage
 	}
@@ -553,6 +576,13 @@ func (f *Flow) checkTicket(ctx context.Context, id int64, action ticketAction, r
 	case errors.Is(err, ErrChanged):
 		last.Status = "conflict"
 		c.Reason = "The ticket changed before the question could be sent. Refresh to reassess."
+	case notSent(err):
+		c.Questions = c.Questions[:len(c.Questions)-1]
+		c.State, c.Reason = "ask", "The clarification was not sent. "+err.Error()
+		if saveErr := f.save(c); saveErr != nil {
+			return Case{}, saveErr
+		}
+		return Case{}, err
 	}
 	return c, f.save(c)
 }

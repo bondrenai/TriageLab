@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -58,6 +60,52 @@ func linearCommentsJSON() string {
 	return `{"issue":{"id":"` + linearIssueUUID + `","identifier":"ENG-42","number":42,"comments":{"nodes":[` + other + `,` + linearCommentBElement + `],"pageInfo":{"hasNextPage":false}}}}`
 }
 
+var (
+	linearOrderBy  = regexp.MustCompile(`orderBy:\s*(\w+)`)
+	linearVariable = regexp.MustCompile(`\$(\w+):\s*([\w!]+)`)
+	linearArgument = regexp.MustCompile(`(\w+):\s*\$(\w+)`)
+)
+
+// checkLinearDocument applies the parts of Linear's published schema that the
+// connector's documents depend on: PaginationOrderBy has two values, and each
+// variable is declared with a type its argument accepts. Linear rejects the
+// whole request otherwise.
+func checkLinearDocument(document string) error {
+	for _, match := range linearOrderBy.FindAllStringSubmatch(document, -1) {
+		if match[1] != "createdAt" && match[1] != "updatedAt" {
+			return errors.New("orderBy is not a PaginationOrderBy value: " + match[1])
+		}
+	}
+	accepted := map[string][]string{
+		"id": {"String!"}, "input": {"CommentCreateInput!"},
+		// NumberComparator.eq is a Float.
+		"eq": {"Float", "Float!"},
+	}
+	declared := make(map[string]string)
+	for _, match := range linearVariable.FindAllStringSubmatch(document, -1) {
+		declared[match[1]] = match[2]
+	}
+	for _, match := range linearArgument.FindAllStringSubmatch(document, -1) {
+		if !slices.Contains(accepted[match[1]], declared[match[2]]) {
+			return errors.New("argument " + match[1] + " does not accept a variable of type " + declared[match[2]])
+		}
+		delete(declared, match[2])
+	}
+	if len(declared) != 0 {
+		return errors.New("document declares unused variables")
+	}
+	return nil
+}
+
+func TestLinearDocumentsMatchThePublishedSchema(t *testing.T) {
+	// The fixture transport also checks every document a test sends.
+	for _, document := range []string{linearIssueDocument, linearCommentsDocument, linearViewerDocument} {
+		if err := checkLinearDocument(document); err != nil {
+			t.Errorf("%v in %s", err, document)
+		}
+	}
+}
+
 type linearFixture struct {
 	source   *linearSource
 	issue    string
@@ -90,6 +138,9 @@ func newLinearFixture(t *testing.T) *linearFixture {
 			r.Header.Get("Authorization") != "test-linear-secret" || r.Header.Get("Accept") != "application/json" ||
 			r.Header.Get("Content-Type") != "application/json" || r.Header.Get("User-Agent") != "TriageLab" {
 			t.Fatalf("unexpected Linear API request: %s %s", r.Method, r.URL.Redacted())
+		}
+		if err := checkLinearDocument(payload.Query); err != nil {
+			t.Fatal(err)
 		}
 		if f.before != nil {
 			f.before(r)
@@ -262,6 +313,47 @@ func TestLinearConfirmDetectsIssueAndCommentChanges(t *testing.T) {
 	}
 }
 
+func TestLinearCommentsAreChronologicalInEitherDeliveryOrder(t *testing.T) {
+	reversed := func(comments string) string {
+		first := strings.Index(comments, `{"id":"`+linearCommentA)
+		second := strings.Index(comments, ","+linearCommentBElement)
+		return comments[:first] + linearCommentBElement + "," + comments[first:second] + comments[second+1+len(linearCommentBElement):]
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(string) string
+	}{
+		{"distinct times", func(s string) string { return s }},
+		{"fractional seconds", func(s string) string {
+			return strings.ReplaceAll(strings.ReplaceAll(s, "12:01:00Z", "12:02:00Z"), "12:02:00Z\",\"updatedAt\":\"2026-11-09T12:02:00Z\",\"user\":{\"id\":\""+linearAuthorUUID, "12:02:00.250Z\",\"updatedAt\":\"2026-11-09T12:02:00Z\",\"user\":{\"id\":\""+linearAuthorUUID)
+		}},
+		{"equal times", func(s string) string { return strings.ReplaceAll(s, "12:01:00Z", "12:02:00Z") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLinearFixture(t)
+			oldest := linearCommentsJSON()
+			f.comments = tc.change(oldest)
+			ascending, err := f.source.snapshot(t.Context(), 42)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.comments = tc.change(reversed(oldest))
+			descending, err := f.source.snapshot(t.Context(), 42)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range []snapshot{ascending, descending} {
+				if len(s.Comments) != 3 || s.Comments[1].ID != linearID(linearCommentA) || s.Comments[2].ID != linearID(linearCommentB) {
+					t.Fatalf("comments are not oldest first: %+v", s.Comments)
+				}
+			}
+			if err := f.source.confirm(t.Context(), ascending.Ticket); err != nil {
+				t.Fatalf("delivery order alone changed the freshness receipt: %v", err)
+			}
+		})
+	}
+}
+
 func TestLinearAttachmentParsing(t *testing.T) {
 	const file = "https://uploads.linear.app/" + linearFileUUID + "/" + linearFileUUID2
 	for _, tc := range []struct {
@@ -358,6 +450,18 @@ func TestLinearPostCommentValidatesRequestAndReceipt(t *testing.T) {
 	if err != nil || id != linearID(linearCommentA) ||
 		f.mutationInput.issueID != linearIssueUUID || f.mutationInput.body != body {
 		t.Fatalf("comment post: id=%d err=%v input=%+v", id, err, f.mutationInput)
+	}
+}
+
+func TestLinearPostCommentSendsTheLargestEscapedBody(t *testing.T) {
+	for _, body := range []string{strings.Repeat("<", maxLinearCommentBytes), strings.Repeat("\x01", maxLinearCommentBytes)} {
+		f := newLinearFixture(t)
+		f.source.writable = true
+		f.mutation = `{"commentCreate":{"success":true,"comment":{"id":"` + linearCommentA + `","body":` + jsonString(body) + `,` +
+			`"user":{"id":"` + linearOtherUUID + `","name":"Bot"},"issue":{"id":"` + linearIssueUUID + `","number":42,"identifier":"ENG-42"}}}}`
+		if _, err := f.source.postComment(t.Context(), mustLinearTicket(t, f), body, true); err != nil || f.mutationInput.body != body {
+			t.Fatalf("largest allowed comment was not delivered: sent %d bytes, %v", len(f.mutationInput.body), err)
+		}
 	}
 }
 

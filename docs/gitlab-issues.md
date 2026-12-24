@@ -156,7 +156,8 @@ Every send is reserved in durable case state first. A confirmed receipt
 records the GitLab note id and is validated against the returned note —
 including GitLab's documented body normalization, so a receipt whose body
 does not round-trip to the sent message is treated as unconfirmed. A
-timeout, unexpected response, or missing receipt leaves delivery
+failure before sending releases the reservation so the send can be tried
+again. A timeout, unexpected response, or missing receipt leaves delivery
 unconfirmed across restarts. Inspect the issue in GitLab; TriageLab does
 not automatically retry an uncertain send. Before sending, the connector
 rechecks the issue and conversation. GitLab does not support conditional

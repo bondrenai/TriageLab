@@ -191,3 +191,35 @@ func TestOAuthLostRefreshResponseStopsReplay(t *testing.T) {
 		t.Fatal("previous token remained on disk")
 	}
 }
+
+func TestOAuthRefreshOutlivesAnAbandonedRequest(t *testing.T) {
+	ctx, abandon := context.WithCancel(t.Context())
+	defer abandon()
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The caller goes away while the refresh token is being exchanged.
+		abandon()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(200 * time.Millisecond):
+		}
+		_, _ = w.Write([]byte(`{"access_token":"next-access","refresh_token":"next-refresh","token_type":"bearer","scope":"ticket_attachments:read tickets:read","expires_in":1800,"refresh_token_expires_in":2592000}`))
+	}))
+	defer provider.Close()
+	config := oauthConfig(false)
+	dir := t.TempDir()
+	o, err := openOAuth(config, provider.URL, dir, provider.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.pair = &oauthPair{Access: "expired-access", Refresh: "previous-refresh", Expires: time.Now().Add(-time.Second), RefreshExpires: time.Now().Add(time.Hour)}
+	if _, err := o.access(ctx); err != nil {
+		t.Fatalf("abandoned request interrupted the rotation: %v", err)
+	}
+	if access, err := o.access(t.Context()); err != nil || access != "next-access" {
+		t.Fatalf("rotated access was lost: %v", err)
+	}
+	reopened, err := openOAuth(config, provider.URL, dir, provider.Client())
+	if err != nil || reopened.pair == nil || reopened.pair.Refresh != "next-refresh" {
+		t.Fatal("rotated grant was not saved")
+	}
+}

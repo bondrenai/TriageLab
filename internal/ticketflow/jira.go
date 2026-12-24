@@ -34,6 +34,9 @@ import (
 const maxJiraCommentBytes = 16 << 10
 const maxJiraComments = 100
 
+// maxJiraADFDepth bounds rendered nesting; editors stay far below it.
+const maxJiraADFDepth = 100
+
 // Jira timestamps carry milliseconds and a colon-less offset, not RFC 3339.
 const jiraTimeLayout = "2006-01-02T15:04:05.000-0700"
 
@@ -162,6 +165,9 @@ type jiraIssue struct {
 		Labels     []string             `json:"labels"`
 		Reporter   *jiraUser            `json:"reporter"`
 		Attachment []jiraAttachmentMeta `json:"attachment"`
+		Project    struct {
+			Type string `json:"projectTypeKey"`
+		} `json:"project"`
 	} `json:"fields"`
 }
 
@@ -169,6 +175,9 @@ type jiraAttachmentMeta struct {
 	ID       stringOrNumber `json:"id"`
 	Filename string         `json:"filename"`
 	Size     int64          `json:"size"`
+	Author   *struct {
+		AccountID stringOrNumber `json:"accountId"`
+	} `json:"author"`
 }
 
 type jiraComment struct {
@@ -252,7 +261,7 @@ func checkJiraIssue(issue jiraIssue) error {
 // the key is only the human URL and may change when the issue moves.
 func (j *jiraSource) issueByIDOrKey(ctx context.Context, idOrKey string) (jiraIssue, error) {
 	data, err := j.call(ctx, http.MethodGet, "/rest/api/3/issue/"+idOrKey+
-		"?fields=summary,description,updated,status,labels,reporter,attachment", nil, maxProviderBytes, "")
+		"?fields=summary,description,updated,status,labels,reporter,attachment,project", nil, maxProviderBytes, "")
 	if err != nil {
 		return jiraIssue{}, err
 	}
@@ -329,16 +338,25 @@ func (j *jiraSource) snapshot(ctx context.Context, id int64) (snapshot, error) {
 	requester := jiraAccountHash(string(issue.Fields.Reporter.AccountID))
 	t := ticket{ID: id, Requester: requester, Subject: issue.Fields.Summary,
 		Status: issue.Fields.Status.StatusCategory.Key, Kind: "jira", URL: j.issueURL(issue.Key),
-		uuid: strconv.FormatInt(id, 10),
+		uuid:     strconv.FormatInt(id, 10),
+		noPortal: issue.Fields.Project.Type != "" && issue.Fields.Project.Type != "service_desk",
 		RequesterProfile: Requester{ID: requester,
 			Name:  bounded(issue.Fields.Reporter.DisplayName, 200),
 			Email: bounded(issue.Fields.Reporter.Email, 320)}}
 	for _, label := range issue.Fields.Labels {
 		t.Tags = append(t.Tags, bounded(label, 100))
 	}
+	// Anyone on the issue can attach a file. Only the reporter's own uploads
+	// are offered as the reporter's evidence.
+	var uploaded []jiraAttachmentMeta
+	for _, f := range issue.Fields.Attachment {
+		if f.Author != nil && f.Author.AccountID == issue.Fields.Reporter.AccountID {
+			uploaded = append(uploaded, f)
+		}
+	}
 	description := comment{ID: jiraIssueCommentID(id), Author: requester,
 		Public: true, Body: jiraADFText(issue.Fields.Description), URL: j.issueURL(issue.Key),
-		Files: j.attachments(issue.Fields.Attachment)}
+		Files: j.attachments(uploaded)}
 	result := snapshot{Ticket: t, Comments: []comment{description}}
 	seen := make(map[int64]bool, len(page.Comments)+1)
 	seen[description.ID] = true
@@ -366,8 +384,8 @@ func (j *jiraSource) snapshot(ctx context.Context, id int64) (snapshot, error) {
 	return result, nil
 }
 
-// Every attachment on the issue is offered with the connector's authorized
-// download path; selection still enforces supported names and sizes.
+// Files are offered with the connector's authorized download path; selection
+// still enforces supported names and sizes.
 func (j *jiraSource) attachments(files []jiraAttachmentMeta) []attachment {
 	var result []attachment
 	seen := make(map[string]bool, len(files))
@@ -544,52 +562,44 @@ func jiraADFText(doc []byte) string {
 		return ""
 	}
 	type node struct {
-		Type    string          `json:"type"`
-		Text    string          `json:"text"`
-		Content json.RawMessage `json:"content"`
+		Type    string `json:"type"`
+		Text    string `json:"text"`
+		Content []node `json:"content"`
 	}
-	var root struct {
-		Content json.RawMessage `json:"content"`
-	}
-	if json.Unmarshal(doc, &root) != nil {
+	// Decode the document once. A value of an unexpected type is skipped and
+	// the rest of the document is still decoded.
+	var root node
+	var mismatch *json.UnmarshalTypeError
+	if err := json.Unmarshal(doc, &root); err != nil && !errors.As(err, &mismatch) {
 		return ""
 	}
 	var out strings.Builder
 	budget := 10000
-	var walk func(raw json.RawMessage)
-	walk = func(raw json.RawMessage) {
-		if budget <= 0 || out.Len() > 64<<10 {
-			budget = 0
+	var walk func(nodes []node, depth int)
+	walk = func(nodes []node, depth int) {
+		if depth > maxJiraADFDepth {
 			return
 		}
-		budget--
-		var current node
-		if json.Unmarshal(raw, &current) != nil {
-			return
-		}
-		switch current.Type {
-		case "text":
-			out.WriteString(current.Text)
-		case "hardBreak":
-			out.WriteByte('\n')
-		}
-		var children []json.RawMessage
-		if len(current.Content) != 0 && json.Unmarshal(current.Content, &children) == nil {
-			for _, child := range children {
-				walk(child)
+		for _, current := range nodes {
+			if budget <= 0 || out.Len() > 64<<10 {
+				budget = 0
+				return
+			}
+			budget--
+			switch current.Type {
+			case "text":
+				out.WriteString(current.Text)
+			case "hardBreak":
+				out.WriteByte('\n')
+			}
+			walk(current.Content, depth+1)
+			switch current.Type {
+			case "paragraph", "heading", "codeBlock", "mediaSingle", "listItem", "tableRow", "tableCell", "blockquote", "panel":
+				out.WriteByte('\n')
 			}
 		}
-		switch current.Type {
-		case "paragraph", "heading", "codeBlock", "mediaSingle", "listItem", "tableRow", "tableCell", "blockquote", "panel":
-			out.WriteByte('\n')
-		}
 	}
-	var children []json.RawMessage
-	if json.Unmarshal(root.Content, &children) == nil {
-		for _, child := range children {
-			walk(child)
-		}
-	}
+	walk(root.Content, 1)
 	return strings.TrimRight(out.String(), "\n")
 }
 
@@ -617,27 +627,27 @@ func (j *jiraSource) postComment(ctx context.Context, t ticket, message string, 
 	if !j.writable || j.token == "" || t.ID <= 0 || t.Kind != "jira" ||
 		!openForInvestigation("jira", t.Status) || t.uuid != strconv.FormatInt(t.ID, 10) ||
 		jiraIssueKeyFromURL(t.URL, j.origin) == "" {
-		return 0, ErrBlocked
+		return 0, notSentError{ErrBlocked}
 	}
 	if strings.TrimSpace(message) == "" || len(message) > maxJiraCommentBytes || !utf8.ValidString(message) || strings.ContainsRune(message, '\x00') {
-		return 0, errors.New("Jira comments must be nonempty UTF-8 text of at most 16 KiB")
+		return 0, notSentError{errors.New("Jira comments must be nonempty UTF-8 text of at most 16 KiB")}
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	// Jira has no conditional writes for comments. Recheck immediately before
 	// sending, but a concurrent edit can still race the POST.
 	if err := j.confirm(ctx, t); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	control := jiraCommentControl{Key: "sd.public.comment"}
 	control.Value.Internal = !public
 	body, err := json.Marshal(jiraCommentWrite{Body: jiraADFBody(message), Properties: []jiraCommentControl{control}})
 	if err != nil {
-		return 0, errors.New("could not encode the Jira comment")
+		return 0, notSentError{errors.New("could not encode the Jira comment")}
 	}
 	data, err := j.call(ctx, http.MethodPost, "/rest/api/3/issue/"+t.uuid+"/comment", body, maxProviderBytes, "application/json")
 	if err != nil {
@@ -645,9 +655,15 @@ func (j *jiraSource) postComment(ctx context.Context, t ticket, message string, 
 	}
 	var receipt jiraComment
 	if json.Unmarshal(data, &receipt) != nil || receipt.ID.value() <= 0 ||
-		jiraADFText(receipt.Body) != message ||
+		jiraADFText(receipt.Body) != jiraADFText(jiraADFBody(message)) ||
 		receipt.Self != j.origin+"/rest/api/3/issue/"+t.uuid+"/comment/"+string(receipt.ID) {
 		return 0, errors.New("Jira did not return a matching comment receipt")
+	}
+	// Jira reports every comment as public in a project without a customer
+	// portal, where an internal note has no customer audience to verify.
+	if public && receipt.Visibility != nil ||
+		receipt.JSDPublic != nil && *receipt.JSDPublic != public && (public || !t.noPortal) {
+		return 0, errors.New("Jira stored the comment with a different visibility")
 	}
 	return receipt.ID.value(), nil
 }

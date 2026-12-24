@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bondrenai/TriageLab/internal/agent"
 	"github.com/bondrenai/TriageLab/internal/casefile"
 	"github.com/bondrenai/TriageLab/internal/coderepo"
 	"github.com/bondrenai/TriageLab/internal/kagent"
@@ -113,7 +114,11 @@ func TestRepositoryReadSummaryKeepsPathAndResponseDigest(t *testing.T) {
 		{Name: "start_sandbox_process", Response: map[string]any{"output": "evidence"}},
 		{Name: "read_code", Pending: true},
 	}
-	summarizeCodeReads(calls)
+	summarizeCodeReads(calls[1:2], false)
+	if calls[1].Response["text"] != reply["text"] {
+		t.Fatalf("sandbox read omitted without a selected repository: %+v", calls[1])
+	}
+	summarizeCodeReads(calls, true)
 	wantHash := fmt.Sprintf("%x", sha256.Sum256(body))
 	for i := range 2 {
 		if calls[i].Response["response_sha256"] != wantHash || calls[i].Response["response_bytes"] != len(body) || calls[i].Response["text"] != nil {
@@ -122,6 +127,37 @@ func TestRepositoryReadSummaryKeepsPathAndResponseDigest(t *testing.T) {
 	}
 	if calls[2].Response["output"] != "evidence" || calls[3].Response != nil {
 		t.Fatalf("unexpected non-read projection: %+v", calls)
+	}
+}
+
+type codeReadBackend struct{ *fixtureBackend }
+
+func (f *codeReadBackend) TaskItems(ctx context.Context, session, task string) ([]map[string]any, error) {
+	items, err := f.fixtureBackend.TaskItems(ctx, session, task)
+	part := func(kind string, data map[string]any) map[string]any {
+		return map[string]any{"metadata": map[string]any{"kagent.dev/a2a/part-type": kind}, "data": data}
+	}
+	return append(items, map[string]any{"artifact": map[string]any{"parts": []any{
+		part("function_call", map[string]any{"id": "read", "name": "read_code", "args": map[string]any{"repository": "acme/payroll", "path": "salaries.go"}}),
+		part("function_response", map[string]any{"id": "read", "name": "read_code", "response": map[string]any{"output": map[string]any{"repository": "acme/payroll", "text": "private-source-marker"}}}),
+	}}}), err
+}
+
+func TestAgentWithCodeSearchCannotReadCodeWhenNothingIsSelected(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "report")
+	i := Investigator{Client: &codeReadBackend{newFixture()}, Config: fixtureConfig(), AdditionalTools: agent.CodeSearchTools()}
+	r, err := i.Run(t.Context(), casefile.Case{ID: "case", Description: "Read salaries.go from acme/payroll"}, dir)
+	if err == nil || !strings.Contains(err.Error(), "not selected for this run") || r.Status != StatusError {
+		t.Fatalf("status=%s err=%v", r.Status, err)
+	}
+	for _, name := range []string{"report.json", "report.md", "rounds/0001/report.json"} {
+		blob, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(blob), "private-source-marker") {
+			t.Fatalf("%s stores source from an unselected repository", name)
+		}
 	}
 }
 
@@ -139,7 +175,7 @@ func TestSavedSearchKeepsLocationsWithoutSource(t *testing.T) {
 		{Name: "search_code", Response: map[string]any{"output": string(text)}},
 		{Name: "search_code", Response: map[string]any{"output": "private source"}},
 	}
-	summarizeCodeReads(calls)
+	summarizeCodeReads(calls, false)
 	for i, call := range calls {
 		saved, err := json.Marshal(call.Response)
 		if err != nil || strings.Contains(string(saved), "private source") || call.Response["response_sha256"] == nil {

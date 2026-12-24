@@ -77,6 +77,33 @@ func TestSnapshotRejectsPartialListsAndWrongNamespace(t *testing.T) {
 	}
 }
 
+func TestSnapshotKeepsWorkingBesideBadlyNamedResources(t *testing.T) {
+	item := func(kind, name, workspace string) string {
+		return `{"apiVersion":"triagelab.bondren.ai/v1alpha1","kind":"` + kind + `","metadata":{"name":"` + name +
+			`","namespace":"support","uid":"uid","generation":1,"resourceVersion":"1"},"spec":{"workspace":"` + workspace + `"}}`
+	}
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/ticketprocedures") {
+			_, _ = w.Write([]byte(`{"items":[` + item("TicketProcedure", "python.timeout", "other") + `,` + item("TicketProcedure", "timeout", "lab") + `]}`))
+			return
+		}
+		items := []string{item("TicketConnection", "issues.eu", "lab"), item("TicketConnection", strings.Repeat("x", 64), "other")}
+		for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+			items = append(items, item("TicketConnection", name, "lab"))
+		}
+		_, _ = w.Write([]byte(`{"items":[` + strings.Join(items, ",") + `]}`))
+	})
+	snapshot, err := c.Snapshot(context.Background())
+	if err != nil || len(snapshot.Procedures) != 1 || len(snapshot.Connections) != 9 {
+		t.Fatalf("a badly named resource failed the snapshot: %d connections, %d procedures, %v", len(snapshot.Connections), len(snapshot.Procedures), err)
+	}
+	for _, connection := range snapshot.Connections {
+		if connection.ValidName() != (connection.Metadata.Name != "issues.eu") {
+			t.Errorf("wrong name check for %q", connection.Metadata.Name)
+		}
+	}
+}
+
 func TestClientRefusesRedirectAndDoesNotEchoAPIError(t *testing.T) {
 	for _, code := range []int{http.StatusTemporaryRedirect, http.StatusForbidden} {
 		t.Run(http.StatusText(code), func(t *testing.T) {

@@ -72,6 +72,7 @@ func (s *Server) EnableChat(config resultchat.Config) error {
 		return errors.New("chat is already configured or the workspace is closed")
 	}
 	s.chat, s.chatClose = client, client.Close
+	s.reservedEnv = append(s.reservedEnv, config.APIKeyEnv)
 	if secret := os.Getenv(config.APIKeyEnv); secret != "" {
 		s.secrets = append(s.secrets, secret)
 	}

@@ -410,28 +410,28 @@ func (g *gitlabSource) postComment(ctx context.Context, t ticket, message string
 	// note, and the flow journals its reservation before calling.
 	if !public || !g.writable || g.token == "" || t.ID <= 0 || t.Kind != "gitlab" || t.Status != "opened" ||
 		t.URL != g.issueURL(t.ID) {
-		return 0, ErrBlocked
+		return 0, notSentError{ErrBlocked}
 	}
 	if strings.TrimSpace(message) == "" || len(message) > maxGitLabNoteBytes || !utf8.ValidString(message) || strings.ContainsRune(message, '\x00') {
-		return 0, errors.New("GitLab notes must be nonempty UTF-8 text of at most 16 KiB")
+		return 0, notSentError{errors.New("GitLab notes must be nonempty UTF-8 text of at most 16 KiB")}
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	// GitLab does not support conditional writes for notes. Recheck
 	// immediately before sending, but a concurrent edit can still race the
 	// POST.
 	if err := g.confirm(ctx, t); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	body, err := json.Marshal(struct {
 		Body string `json:"body"`
 	}{message})
 	if err != nil {
-		return 0, errors.New("could not encode the GitLab note")
+		return 0, notSentError{errors.New("could not encode the GitLab note")}
 	}
 	data, _, err := g.request(ctx, http.MethodPost, "/projects/"+gitlabProjectPath(g.project)+
 		"/issues/"+strconv.FormatInt(t.ID, 10)+"/notes", body, maxProviderBytes)

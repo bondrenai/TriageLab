@@ -36,6 +36,7 @@ Under **Repositories**, register an `owner/name` pair:
 
 - Use anonymous access for public repositories. Private repositories need a token from an environment variable, as described below.
 - Optional include and exclude globs scope large repositories to the relevant directories.
+- Dependency and build-output directories (`node_modules`, `.venv`, `venv`, `__pycache__`, `.pytest_cache`, `.ruff_cache`, `dist`, `build`) are skipped by default. If a repository tracks source in one, add an include glob that names the directory, such as `src/go/build/**`. Include globs restrict the repository to what they match, so list the other directories you need too. `.git`, credential directories, and credential files are always skipped.
 - **Preselect** controls defaults on the **New investigation** form; run users can remove any preselected repository.
 
 When resource writes are enabled, saving a repository automatically syncs the non-secret allowlist ConfigMap (`triagelab-code-search-repos`, mounted at `/configmaps/triagelab-code-search-repos/repositories.json`). Without resource writes, export the ConfigMap from `GET /api/repositories/configmap` and apply it in your namespace. The code-search MCP server reloads the ConfigMap automatically and refuses any repository outside that allowlist.
@@ -59,6 +60,8 @@ A token saved with **Store a token on the server** stays in the workspace. The c
 
 The code-search endpoint has no authentication of its own. Any pod that can reach its Service can read the source of every registered repository, including private ones. Restrict ingress to kagent with a NetworkPolicy before you register a private repository, and keep the Service inside the cluster.
 
+A full commit SHA is accepted when GitHub serves it under the repository's name, which includes commits that exist only in a fork, so check where a SHA from a ticket or issue comes from before you rely on it.
+
 ## Select repositories from the CLI
 
 The CLI reads the same registry under `<output>/.repos`. Pass the same output directory as the workspace. CLI runs select repositories explicitly:
@@ -80,9 +83,9 @@ When repositories are selected, TriageLab pins each ref to its commit SHA, recor
 - `find_files` (glob or substring path search across the indexed commit)
 - `read_code` (bounded line ranges with SHA-256 verification)
 
-An agent you define yourself needs these three tools selected under **MCP servers** before it can search code. The run is stopped if an investigator reads code from a registered repository that you did not select for that run.
+An agent you define yourself needs these three tools selected under **MCP servers** before it can search code. The run is stopped if an investigator reads code from a registered repository that you did not select for that run, including when you selected none.
 
-Code read by the investigator can reach its configured model provider. In reports of repository-enabled runs, `read_code` and `read_sandbox_file` responses are saved as a hash and byte size. A saved `search_code` response also keeps the matching paths and line ranges, without the source text.
+Code read by the investigator can reach its configured model provider. Reports save `read_code` responses as a hash and byte size, and in repository-enabled runs `read_sandbox_file` responses too. A saved `search_code` response also keeps the matching paths and line ranges, without the source text.
 
 ## Large repositories
 
@@ -90,10 +93,11 @@ The server indexes every eligible text file of the pinned commit. The first sear
 
 | Limit | What happens past it |
 | --- | --- |
-| 320 MiB of eligible text | The server indexes a ranked sample of 200 files. The tools report `coverage: "sample"`, so the investigator knows that a missing result proves nothing. |
+| 320 MiB of eligible text | The server indexes a ranked sample of 200 files. The tools report `coverage: "sample"`, so the investigator knows that a missing result proves nothing. The first tool call for a commit ranks the sample, and later calls and runs reuse it. |
+| 512 MiB of index memory | The commit is refused. Data with many distinct words, such as lists of IDs or hashes, can reach this well below 320 MiB of text. |
 | 512 MiB compressed or 2 GiB unpacked archive | The repository is refused. |
 | 100,000 files and directories, or a listing that GitHub cuts short | The repository is refused. This includes `torvalds/linux` and `elastic/elasticsearch`. |
 
-Include and exclude globs reduce the eligible text, so they can bring a repository back under the 320 MiB limit. They do not change the archive and listing limits.
+Include and exclude globs reduce the eligible text, so they can bring a repository back under the text and index memory limits. They do not change the archive and listing limits.
 
-Source text stays on the container's disk and only the search index is held in memory. The rendered server has a 2 GiB memory limit and keeps up to eight indexes ready. Both caches are temporary, and a restarted server downloads and indexes again.
+Source text stays on the container's disk and only the search index is held in memory. The rendered server has a 2 GiB memory limit and keeps up to eight indexes ready, within an estimated 1 GiB of index memory and 640 MiB of source text. Both caches are temporary, and a restarted server downloads and indexes again.

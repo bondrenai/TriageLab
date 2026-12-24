@@ -6,13 +6,14 @@ import { Button, ErrorPlate, Panel } from "../components/ui";
 import { useDeploymentStatus } from "../hooks/use-agents";
 import { useSettings } from "../hooks/use-investigations";
 import { usePreviewProcedure, useSaveProcedure } from "../hooks/use-tickets";
-import { orderedProcedures, ticketReference } from "../lib/tickets";
+import { foreignReferenceMessage, orderedProcedures, ticketReference } from "../lib/tickets";
 import type { EvidenceRule, ProcedureVersion, TicketCase, TicketProcedure, TicketSource } from "../lib/types/ticket";
 
 const priorities = ["low", "normal", "high", "urgent"];
 
-export function TicketProcedureEditor({ connection, version, source, connected, template, clarificationLimit, autoRunsAllowed, commentsAllowed, renderPreview }: {
+export function TicketProcedureEditor({ connection, account, version, source, connected, template, clarificationLimit, autoRunsAllowed, commentsAllowed, renderPreview }: {
   connection: string;
+  account: string;
   version: ProcedureVersion;
   source: TicketSource;
   connected: boolean;
@@ -31,6 +32,7 @@ export function TicketProcedureEditor({ connection, version, source, connected, 
   // Inserting or removing an entry can replace the draft at the same index.
   const editorKey = `${selected}-${revision}-${procedureEdits}`;
   const [ticketID, setTicketID] = useState("");
+  const [referenceError, setReferenceError] = useState("");
   const save = useSaveProcedure();
   const preview = usePreviewProcedure();
   const settings = useSettings();
@@ -122,7 +124,10 @@ export function TicketProcedureEditor({ connection, version, source, connected, 
 
   function previewDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    preview.mutate({ connection, id: ticketReference(source, ticketID), procedure: draft });
+    const id = ticketReference(source, account, ticketID);
+    setReferenceError(id === undefined ? foreignReferenceMessage(account) : "");
+    if (id === undefined) return;
+    preview.mutate({ connection, id, procedure: draft });
   }
 
   function agentOptions(current: string) {
@@ -184,7 +189,7 @@ export function TicketProcedureEditor({ connection, version, source, connected, 
           </>}
         </fieldset>
 
-        <TicketConditionEditor connection={connection} source={source} label="Procedure match condition"
+        <TicketConditionEditor key={`condition-${editorKey}`} connection={connection} source={source} label="Procedure match condition"
           value={draft.policy.match_condition ?? ""} emptyHint="An empty condition uses the procedure’s tag to match tickets."
           hint="A CEL match condition takes the place of the tag check. Use tags in the condition if the procedure still needs them."
           onChange={value => updatePolicy({ match_condition: value || undefined })} />
@@ -330,10 +335,11 @@ export function TicketProcedureEditor({ connection, version, source, connected, 
       <form className="ticket-form" onSubmit={previewDraft}>
         <Field label={jira ? "Preview Jira issue key, URL, or id" : gitlab ? "Preview GitLab issue number or URL" : bondren ? "Preview Bondren issue ID or number" : `Preview ${kind} number`}>
           <input className="field" inputMode={bondren || jira || gitlab ? undefined : "numeric"} pattern={bondren || jira || gitlab ? undefined : "[1-9][0-9]{0,18}"} maxLength={bondren || jira ? 512 : gitlab ? 320 : 19} required value={ticketID}
-            disabled={busy || !connected} onChange={e => { setTicketID(e.target.value); preview.reset(); }} />
+            disabled={busy || !connected} onChange={e => { setTicketID(e.target.value); setReferenceError(""); preview.reset(); }} />
         </Field>
         <Button type="submit" disabled={busy || !connected}>{preview.isPending ? "Checking…" : `Preview draft on ${kind}`}</Button>
       </form>
+      {referenceError && <p className="field-error" role="alert">{referenceError}</p>}
       {preview.isError && <ErrorPlate title="Could not preview draft" error={preview.error} />}
       {preview.data && renderPreview(preview.data, draft)}
     </div>

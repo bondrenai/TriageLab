@@ -172,8 +172,8 @@ func (f *Flow) deliverNote(ctx context.Context, c Case, preview NotePreview, bod
 	}
 	commentID, err := f.source.postComment(ctx, t, text, f.provider == "github" || f.provider == "gitlab" || f.provider == "linear")
 	switch {
-	case errors.Is(err, ErrChanged), errors.Is(err, ErrOAuthRequired):
-		// These responses confirm the connector did not apply the write.
+	case errors.Is(err, ErrChanged), errors.Is(err, ErrOAuthRequired), notSent(err):
+		// The write was rejected or never left the connector.
 		c.Note = nil
 		if saveErr := f.save(c); saveErr != nil {
 			return NotePreview{}, saveErr

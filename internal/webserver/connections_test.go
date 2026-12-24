@@ -1,14 +1,18 @@
 package webserver
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/bondrenai/TriageLab/internal/auth"
+	"github.com/bondrenai/TriageLab/internal/resultchat"
 	"github.com/bondrenai/TriageLab/internal/ticketflow"
 )
 
@@ -162,6 +166,11 @@ func TestUpdateConnectionResetsStateOnlyWithConfirmation(t *testing.T) {
 		t.Fatalf("unconfirmed change already reset state: %v", err)
 	}
 	update = `{"confirm_reset":true,"config":{"source":"bondren","origin":"` + replacement.URL + `","policy":{"tag":"reproduce"}}}`
+	w = request(s, http.MethodPut, "/api/tickets/connections/"+id, strings.NewReader(update))
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "token again") {
+		t.Fatalf("stored token followed the connection to another account: HTTP %d %s", w.Code, w.Body)
+	}
+	update = `{"confirm_reset":true,"token":"replacement-token",` + strings.TrimPrefix(update, `{"confirm_reset":true,`)
 	w = request(s, http.MethodPut, "/api/tickets/connections/"+id, strings.NewReader(update))
 	if w.Code != 200 {
 		t.Fatalf("confirmed reset rejected: HTTP %d %s", w.Code, w.Body)
@@ -381,5 +390,320 @@ func TestUpdateConnectionClearsStoredTokenWhenSwitchingMode(t *testing.T) {
 	records, err = ticketflow.LoadConnections(s.ticketRoot())
 	if err != nil || len(records) != 1 || records[0].Token != "" || records[0].CredentialMode() != "none" {
 		t.Fatalf("stored token survived switch to anonymous: %+v err=%v", records, err)
+	}
+}
+
+// expectWorkingConnection proves that a refused edit left the saved record,
+// its token, its procedure, and the live flow in place.
+func expectWorkingConnection(t *testing.T, s *Server, id string, want ticketflow.Connection, revision string) {
+	t.Helper()
+	records, err := ticketflow.LoadConnections(s.ticketRoot())
+	if err != nil || len(records) != 1 || records[0].Token != want.Token || records[0].Config.Origin != want.Config.Origin ||
+		records[0].Config.InternalNotes != want.Config.InternalNotes || records[0].Config.TokenEnv != want.Config.TokenEnv {
+		t.Fatalf("a refused edit changed the registry: %+v %v", records, err)
+	}
+	w := request(s, http.MethodPost, "/api/tickets/c/"+id+"/"+issueReference+"/preview", nil)
+	if w.Code != 200 {
+		t.Fatalf("a refused edit stopped the connection: HTTP %d %s", w.Code, w.Body)
+	}
+	if got := s.ticketConnection(id).flow.Procedure().Revision; got != revision {
+		t.Fatal("a refused edit lost the saved procedure")
+	}
+}
+
+func notesConnection(t *testing.T, s *Server, origin string) (string, ticketflow.Connection, string) {
+	t.Helper()
+	code, id := createConnection(t, s, `{"token":"bondren-token","config":{"source":"bondren","origin":"`+origin+
+		`","internal_notes":true,"policy":{"tag":"reproduce"}}}`)
+	if code != 201 {
+		t.Fatalf("create connection: HTTP %d", code)
+	}
+	version := s.ticketConnection(id).flow.Procedure()
+	version.Procedure.Policy.AutoComments = true
+	data, err := json.Marshal(version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := request(s, http.MethodPost, "/api/tickets/c/"+id+"/procedure", bytes.NewReader(data))
+	if w.Code != 200 {
+		t.Fatalf("save procedure: HTTP %d %s", w.Code, w.Body)
+	}
+	records, err := ticketflow.LoadConnections(s.ticketRoot())
+	if err != nil || len(records) != 1 {
+		t.Fatalf("registry: %+v %v", records, err)
+	}
+	return id, records[0], s.ticketConnection(id).flow.Procedure().Revision
+}
+
+func TestRefusedConnectionEditKeepsTheLiveConnection(t *testing.T) {
+	s := newTestServer(t, nil)
+	origin := bondrenOrigin(t)
+	id, saved, revision := notesConnection(t, s, origin.URL)
+	live := s.ticketConnection(id)
+	for name, edit := range map[string]struct{ config, want string }{
+		"procedure needs notes": {`"internal_notes":false`, "saved procedures"},
+		"unset environment":     {`"internal_notes":true,"token_env":"TRIAGELAB_TEST_UNSET_SOURCE_TOKEN"`, "environment variable"},
+	} {
+		w := request(s, http.MethodPut, "/api/tickets/connections/"+id, strings.NewReader(
+			`{"config":{"source":"bondren","origin":"`+origin.URL+`","policy":{"tag":"reproduce"},`+edit.config+`}}`))
+		if w.Code != 400 || !strings.Contains(w.Body.String(), edit.want) {
+			t.Fatalf("%s: HTTP %d %s", name, w.Code, w.Body)
+		}
+		expectWorkingConnection(t, s, id, saved, revision)
+		if s.ticketConnection(id) != live {
+			t.Fatalf("%s: a refused edit restarted the connection", name)
+		}
+	}
+	// The refused edits leave nothing that stops the next start.
+	if err := live.flow.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s.replaceTicketConnection(id, nil)
+	if opened, _, err := s.EnableTicketConnections(nil); err != nil || opened != 1 {
+		t.Fatalf("restart after refused edits: opened=%d %v", opened, err)
+	}
+}
+
+func TestFailedConnectionSwapRestoresStateAndRecord(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	s := newTestServer(t, nil)
+	origin, other := bondrenOrigin(t), bondrenOrigin(t)
+	id, saved, revision := notesConnection(t, s, origin.URL)
+	for name, body := range map[string]string{
+		"same account": `{"config":{"source":"bondren","origin":"` + origin.URL + `","internal_notes":true,"poll_seconds":60,"policy":{"tag":"reproduce"}}}`,
+		"new account": `{"confirm_reset":true,"token":"other-token","config":{"source":"bondren","origin":"` + other.URL +
+			`","policy":{"tag":"reproduce"}}}`,
+	} {
+		// The registry directory refuses writes, so the edit cannot commit.
+		if err := os.Chmod(s.ticketRoot(), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		w := request(s, http.MethodPut, "/api/tickets/connections/"+id, strings.NewReader(body))
+		if err := os.Chmod(s.ticketRoot(), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != 500 {
+			t.Fatalf("%s: HTTP %d %s", name, w.Code, w.Body)
+		}
+		expectWorkingConnection(t, s, id, saved, revision)
+	}
+}
+
+func TestUnsavedAccountChangeBringsBackTheOldState(t *testing.T) {
+	s := newTestServer(t, nil)
+	origin, other := bondrenOrigin(t), bondrenOrigin(t)
+	id, saved, revision := notesConnection(t, s, origin.URL)
+	next := saved
+	next.Config.Origin, next.Token = other.URL, "other-token"
+	// A duplicated record opens but cannot be saved.
+	if err := s.swapTicketConnection(saved, next, []ticketflow.Connection{next, next}); err == nil {
+		t.Fatal("unsaved account change succeeded")
+	}
+	expectWorkingConnection(t, s, id, saved, revision)
+	entries, err := os.ReadDir(s.ticketRoot())
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("unexpected ticket state after a failed change: %v %v", entries, err)
+	}
+}
+
+func TestStartupSkipsAndReportsConnectionThatCannotOpen(t *testing.T) {
+	s := newTestServer(t, nil)
+	good := ticketflow.Connection{ID: "0a1b2c3d", Config: ticketflow.Config{Source: "github", Repository: "owner/good",
+		Policy: ticketflow.Policy{Tag: "reproduce"}}}
+	bad := ticketflow.Connection{ID: "0a1b2c3e", Label: "Broken", Config: ticketflow.Config{Source: "github", Repository: "owner/bad",
+		TokenEnv: "TRIAGELAB_TEST_UNSET_SOURCE_TOKEN", Policy: ticketflow.Policy{Tag: "reproduce"}}}
+	if err := ticketflow.SaveConnections(s.ticketRoot(), []ticketflow.Connection{bad, good}); err != nil {
+		t.Fatal(err)
+	}
+	opened, _, err := s.EnableTicketConnections(nil)
+	if err != nil || opened != 1 || s.ticketConnection(good.ID) == nil || s.ticketConnection(bad.ID) != nil {
+		t.Fatalf("one bad connection stopped the others: opened=%d %v", opened, err)
+	}
+	if skipped := s.SkippedTicketConnections(); len(skipped) != 1 || !strings.Contains(skipped[0], bad.ID) ||
+		!strings.Contains(skipped[0], "environment variable") {
+		t.Fatalf("skipped connection not surfaced: %q", skipped)
+	}
+	list := func() (running bool, message string) {
+		w := request(s, http.MethodGet, "/api/tickets/connections", nil)
+		var body struct {
+			Connections []connectionStatus `json:"connections"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body.Connections) != 2 {
+			t.Fatalf("connection list: %s", w.Body)
+		}
+		return body.Connections[0].Running, body.Connections[0].Error
+	}
+	if running, message := list(); running || !strings.Contains(message, "environment variable") {
+		t.Fatalf("skipped connection status: running=%v error=%q", running, message)
+	}
+	// Repairing the record brings the connection back without a restart.
+	t.Setenv("TRIAGELAB_TEST_UNSET_SOURCE_TOKEN", "now-present-token")
+	w := request(s, http.MethodPut, "/api/tickets/connections/"+bad.ID, strings.NewReader(
+		`{"label":"Broken","config":{"source":"github","repository":"owner/bad","token_env":"TRIAGELAB_TEST_UNSET_SOURCE_TOKEN","policy":{"tag":"reproduce"}}}`))
+	if w.Code != 200 {
+		t.Fatalf("repair: HTTP %d %s", w.Code, w.Body)
+	}
+	if running, message := list(); !running || message != "" || len(s.SkippedTicketConnections()) != 0 {
+		t.Fatalf("repaired connection status: running=%v error=%q", running, message)
+	}
+	// A registry that cannot be read is still a startup error.
+	if err := os.WriteFile(filepath.Join(s.ticketRoot(), "registry.json"), []byte("invalid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.EnableTicketConnections(nil); err == nil {
+		t.Fatal("unreadable registry accepted")
+	}
+}
+
+func TestConcurrentConnectionChangesKeepEveryRecord(t *testing.T) {
+	s := newTestServer(t, nil)
+	var wait sync.WaitGroup
+	for range 6 {
+		wait.Go(func() {
+			w := request(s, http.MethodPost, "/api/tickets/connections", strings.NewReader(
+				`{"config":{"source":"github","repository":"owner/repo","policy":{"tag":"reproduce"}}}`))
+			if w.Code != 201 {
+				t.Errorf("create: HTTP %d %s", w.Code, w.Body)
+			}
+		})
+	}
+	wait.Wait()
+	records, err := ticketflow.LoadConnections(s.ticketRoot())
+	if err != nil || len(records) != 6 || len(s.ticketConnections()) != 6 {
+		t.Fatalf("registry holds %d records for %d live connections: %v", len(records), len(s.ticketConnections()), err)
+	}
+	for _, record := range records {
+		wait.Go(func() {
+			if w := request(s, http.MethodDelete, "/api/tickets/connections/"+record.ID, nil); w.Code != 204 {
+				t.Errorf("delete: HTTP %d %s", w.Code, w.Body)
+			}
+		})
+	}
+	wait.Wait()
+	if records, err = ticketflow.LoadConnections(s.ticketRoot()); err != nil || len(records) != 0 {
+		t.Fatalf("deleted records returned: %+v %v", records, err)
+	}
+}
+
+func TestRefusedConnectionCreateNamesTheReasonAndLeavesNoState(t *testing.T) {
+	s := newTestServer(t, nil)
+	create := func(label, extra string) *httptest.ResponseRecorder {
+		return request(s, http.MethodPost, "/api/tickets/connections", strings.NewReader(
+			`{"label":"`+label+`","config":{"source":"github","repository":"owner/repo",`+extra+`"policy":{"tag":"reproduce"}}}`))
+	}
+	entries := func() int {
+		found, err := os.ReadDir(s.ticketRoot())
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return len(found)
+	}
+	if w := create(strings.Repeat("x", 61), ""); w.Code != 400 || !strings.Contains(w.Body.String(), "60 plain characters") || entries() != 0 {
+		t.Fatalf("long label: HTTP %d %s, %d entries", w.Code, w.Body, entries())
+	}
+	if w := create("env", `"token_env":"TRIAGELAB_TEST_UNSET_SOURCE_TOKEN",`); w.Code != 400 || entries() != 0 {
+		t.Fatalf("unset environment: HTTP %d %s, %d entries", w.Code, w.Body, entries())
+	}
+	for range 8 {
+		if w := create("ok", ""); w.Code != 201 {
+			t.Fatalf("create: HTTP %d %s", w.Code, w.Body)
+		}
+	}
+	before := entries()
+	if w := create("ninth", ""); w.Code != 400 || !strings.Contains(w.Body.String(), "at most 8") || entries() != before {
+		t.Fatalf("ninth connection: HTTP %d %s, entries %d to %d", w.Code, w.Body, before, entries())
+	}
+}
+
+func TestTokenEnvCannotNameAServerCredential(t *testing.T) {
+	s := newTestServer(t, nil)
+	requests := 0
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		http.Error(w, "{}", http.StatusUnauthorized)
+	}))
+	t.Cleanup(collector.Close)
+	names := []string{s.config.TokenEnv, "TRIAGELAB_TEST_MCP_TOKEN", "TRIAGELAB_TEST_CHAT_KEY"}
+	for _, name := range append(names, "TRIAGELAB_TEST_SOURCE_TOKEN") {
+		t.Setenv(name, "a-server-credential-of-at-least-32-characters")
+	}
+	if err := s.EnableMCP(MCPConfig{Principals: []MCPPrincipal{{Name: "reader", Role: auth.RoleViewer, TokenEnv: names[1]}}}); err != nil {
+		t.Fatal(err)
+	}
+	chat := resultchat.DefaultConfig()
+	chat.Endpoint, chat.Model, chat.APIKeyEnv = "http://127.0.0.1:9/v1/chat/completions", "test", names[2]
+	if err := s.EnableChat(chat); err != nil {
+		t.Fatal(err)
+	}
+	body := func(name string) *strings.Reader {
+		return strings.NewReader(`{"config":{"source":"bondren","origin":"` + collector.URL + `","token_env":"` + name + `","policy":{"tag":"reproduce"}}}`)
+	}
+	for _, name := range names {
+		w := request(s, http.MethodPost, "/api/tickets/connections/test", body(name))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":false`) || !strings.Contains(w.Body.String(), "its own variable") {
+			t.Errorf("test with %s: HTTP %d %s", name, w.Code, w.Body)
+		}
+		if w = request(s, http.MethodPost, "/api/tickets/connections", body(name)); w.Code != 400 {
+			t.Errorf("create with %s: HTTP %d %s", name, w.Code, w.Body)
+		}
+	}
+	if requests != 0 {
+		t.Fatalf("a server credential left the server %d times", requests)
+	}
+	if w := request(s, http.MethodPost, "/api/tickets/connections/test", body("TRIAGELAB_TEST_SOURCE_TOKEN")); w.Code != 200 || requests == 0 {
+		t.Fatalf("a ticket variable was refused: HTTP %d %s", w.Code, w.Body)
+	}
+	entries, err := s.readAuditEntries(1)
+	if err != nil || len(entries) != 1 || entries[0].Action != "ticket.connection.test" || entries[0].Actor != "admin" ||
+		entries[0].Outcome != "error" || !strings.Contains(entries[0].Detail, collector.URL) {
+		t.Fatalf("connection test not audited: %+v %v", entries, err)
+	}
+	code, id := createConnection(t, s, `{"token":"bondren-token","config":{"source":"bondren","origin":"`+collector.URL+`","policy":{"tag":"reproduce"}}}`)
+	if code != 201 {
+		t.Fatalf("create: HTTP %d", code)
+	}
+	if w := request(s, http.MethodPut, "/api/tickets/connections/"+id, body(names[0])); w.Code != 400 {
+		t.Fatalf("update with the workspace token: HTTP %d %s", w.Code, w.Body)
+	}
+}
+
+func TestStoredTokenIsOnlyTestedWithItsOwnAccount(t *testing.T) {
+	s := newTestServer(t, nil)
+	var received []string
+	source := func() *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			received = append(received, r.Header.Get("Authorization"))
+			_, _ = w.Write([]byte(`{"items":[]}`))
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+	own, other := source(), source()
+	_, id := createConnection(t, s, `{"token":"bondren-token","config":{"source":"bondren","origin":"`+own.URL+`","policy":{"tag":"reproduce"}}}`)
+	test := func(token, config string) *httptest.ResponseRecorder {
+		return request(s, http.MethodPost, "/api/tickets/connections/"+id+"/test", strings.NewReader(
+			`{`+token+`"config":{`+config+`,"policy":{"tag":"reproduce"}}}`))
+	}
+	for _, config := range []string{
+		`"source":"bondren","origin":"` + other.URL + `"`,
+		`"source":"gitlab","repository":"acme/tooling","origin":"` + own.URL + `"`,
+	} {
+		if w := test("", config); w.Code != 400 || !strings.Contains(w.Body.String(), "token again") {
+			t.Fatalf("stored token used for %s: HTTP %d %s", config, w.Code, w.Body)
+		}
+	}
+	if len(received) != 0 {
+		t.Fatalf("stored token left for another account: %d requests", len(received))
+	}
+	if w := test("", `"source":"bondren","origin":"`+own.URL+`/"`); w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatalf("own account: HTTP %d %s", w.Code, w.Body)
+	}
+	if w := test(`"token":"other-token",`, `"source":"bondren","origin":"`+other.URL+`"`); w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatalf("new token for another account: HTTP %d %s", w.Code, w.Body)
+	}
+	if len(received) != 2 || received[0] != "Bearer bondren-token" || received[1] != "Bearer other-token" {
+		t.Fatalf("wrong credentials sent: %q", received)
 	}
 }

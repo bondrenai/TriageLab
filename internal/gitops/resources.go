@@ -86,6 +86,10 @@ func StateKey(server, namespace, workspace, name string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// ValidName reports whether the resource name is a DNS label. Kubernetes also
+// accepts dots and longer names; such a connection is reported, never applied.
+func (c Connection) ValidName() bool { return namePattern.MatchString(c.Metadata.Name) }
+
 func (c Connection) Procedures(all []Procedure) (ticketflow.ProcedureVersion, error) {
 	var result ticketflow.ProcedureVersion
 	if len(c.Spec.ProcedureRefs) < 1 || len(c.Spec.ProcedureRefs) > 8 {

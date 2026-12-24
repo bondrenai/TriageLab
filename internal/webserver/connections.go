@@ -7,17 +7,19 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/bondrenai/TriageLab/internal/report"
+	"github.com/bondrenai/TriageLab/internal/telemetry"
 	"github.com/bondrenai/TriageLab/internal/ticketflow"
 )
 
 // A workspace keeps several ticket connections open at once. The registry
 // file under .tickets is the durable record; the live entries hold the open
-// flow for each record. A record without a live flow failed to open after an
-// edit or restart and is retried on the next start.
+// flow for each record. A record without a live flow could not open at startup;
+// ticketErrors holds the reason, and an edit or the next start retries it.
 type ticketConn struct {
 	id      string
 	label   string
@@ -50,6 +52,7 @@ func (s *Server) ticketConnection(id string) *ticketConn {
 func (s *Server) replaceTicketConnection(id string, next *ticketConn) {
 	s.ticketMu.Lock()
 	defer s.ticketMu.Unlock()
+	delete(s.ticketErrors, id)
 	replaced := false
 	for i, conn := range s.ticketConns {
 		if conn.id == id {
@@ -67,11 +70,55 @@ func (s *Server) replaceTicketConnection(id string, next *ticketConn) {
 	}
 }
 
+// reportTicketError keeps the reason a saved connection has no live flow.
+func (s *Server) reportTicketError(record ticketflow.Connection, err error) {
+	message := s.connectionError(err, record.Config, record.Token)
+	s.ticketMu.Lock()
+	defer s.ticketMu.Unlock()
+	if s.ticketErrors == nil {
+		s.ticketErrors = map[string]string{}
+	}
+	s.ticketErrors[record.ID] = message
+}
+
+func (s *Server) ticketError(id string) string {
+	s.ticketMu.RLock()
+	defer s.ticketMu.RUnlock()
+	return s.ticketErrors[id]
+}
+
+// SkippedTicketConnections describes each saved connection that could not
+// open, for the operator who starts the workspace.
+func (s *Server) SkippedTicketConnections() []string {
+	s.ticketMu.RLock()
+	defer s.ticketMu.RUnlock()
+	var skipped []string
+	for id, message := range s.ticketErrors {
+		skipped = append(skipped, "Ticket connection "+id+" is not running: "+message)
+	}
+	slices.Sort(skipped)
+	return skipped
+}
+
+// checkTokenEnv keeps the credentials this process uses itself from being sent
+// to a ticket source. Reserved names are collected before serving starts.
+func (s *Server) checkTokenEnv(config ticketflow.Config) error {
+	if config.TokenEnv != "" && (config.TokenEnv == s.config.TokenEnv || slices.Contains(s.reservedEnv, config.TokenEnv)) {
+		return errors.New("token_env names a credential of this workspace; give the ticket source its own variable")
+	}
+	return nil
+}
+
+var errManualDefault = errors.New("the default agent for ticket investigations must be separate from manual_agents")
+
 // openTicketConnection validates a record, opens its flow with the standard
 // run wiring, and registers any stored credential for redaction.
 func (s *Server) openTicketConnection(record ticketflow.Connection) (*ticketConn, error) {
 	if _, manual := s.config.ManualAgents[s.config.Agent]; manual {
-		return nil, errors.New("the default agent for ticket investigations must be separate from manual_agents")
+		return nil, errManualDefault
+	}
+	if err := s.checkTokenEnv(record.Config); err != nil {
+		return nil, err
 	}
 	config, err := record.Prepared()
 	if err != nil {
@@ -97,8 +144,11 @@ func (s *Server) openTicketConnection(record ticketflow.Connection) (*ticketConn
 // EnableTicketConnections opens every saved ticket connection. The optional
 // bootstrap configurations seed an empty registry the first time the
 // workspace starts; after that the registry is canonical and the workspace
-// UI owns the connections.
+// UI owns the connections. A connection that cannot open is skipped and
+// reported; a registry or workspace configuration problem is an error.
 func (s *Server) EnableTicketConnections(bootstrap []ticketflow.Config) (opened int, seeded bool, err error) {
+	s.registryMu.Lock()
+	defer s.registryMu.Unlock()
 	records, err := ticketflow.LoadConnections(s.ticketRoot())
 	if err != nil {
 		return 0, false, err
@@ -118,18 +168,19 @@ func (s *Server) EnableTicketConnections(bootstrap []ticketflow.Config) (opened 
 	}
 	for _, record := range records {
 		conn, openErr := s.openTicketConnection(record)
-		if openErr != nil {
-			for _, openedConn := range s.ticketConnections() {
-				_ = openedConn.flow.Close()
-			}
-			s.ticketMu.Lock()
-			s.ticketConns = nil
-			s.ticketMu.Unlock()
+		if errors.Is(openErr, errManualDefault) {
+			// The workspace configuration is wrong, not this connection.
 			return 0, seeded, openErr
 		}
+		if openErr != nil {
+			s.reportTicketError(record, openErr)
+			telemetry.Logger().Warn("ticket connection could not open", "connection", record.ID)
+			continue
+		}
 		s.replaceTicketConnection(record.ID, conn)
+		opened++
 	}
-	return len(records), seeded, nil
+	return opened, seeded, nil
 }
 
 // connectionStatus is the admin projection of a saved connection. The stored
@@ -181,7 +232,7 @@ func (s *Server) connectionsRoute(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		s.testConnection(w, r, input.Config, derefToken(input.Token))
+		s.testConnection(w, r, "new", input.Config, derefToken(input.Token))
 		return
 	}
 	parts := strings.Split(path, "/")
@@ -219,7 +270,7 @@ func (s *Server) listConnections(w http.ResponseWriter) {
 	for _, record := range records {
 		status := connectionStatus{ID: record.ID, Label: record.Label, Source: record.Config.Provider(),
 			Account: ticketflow.SourceAccount(record.Config), Config: record.Config,
-			Running: false, Connected: false}
+			Running: false, Connected: false, Error: s.ticketError(record.ID)}
 		status.Credential.Mode = record.CredentialMode()
 		status.Credential.Env = record.Config.TokenEnv
 		if conn, ok := live[record.ID]; ok {
@@ -256,17 +307,30 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	record := ticketflow.Connection{ID: id, Label: input.Label, Config: input.Config, Token: derefToken(input.Token)}
-	conn, err := s.openTicketConnection(record)
+	s.registryMu.Lock()
+	defer s.registryMu.Unlock()
+	records, err := ticketflow.LoadConnections(s.ticketRoot())
+	if err != nil {
+		fail(w, 500, "Could not read the ticket connection registry")
+		return
+	}
+	records = append(records, record)
+	if _, err = record.Prepared(); err == nil {
+		err = ticketflow.ValidateConnections(records)
+	}
 	if err != nil {
 		fail(w, 400, s.connectionError(err, record.Config, record.Token))
 		return
 	}
-	records, err := ticketflow.LoadConnections(s.ticketRoot())
-	if err == nil {
-		err = ticketflow.SaveConnections(s.ticketRoot(), append(records, record))
-	}
+	conn, err := s.openTicketConnection(record)
 	if err != nil {
+		s.removeTicketState(id)
+		fail(w, 400, s.connectionError(err, record.Config, record.Token))
+		return
+	}
+	if err := ticketflow.SaveConnections(s.ticketRoot(), records); err != nil {
 		_ = conn.flow.Close()
+		s.removeTicketState(id)
 		fail(w, 500, "Could not save the ticket connection registry")
 		return
 	}
@@ -281,6 +345,8 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, id str
 	if !ok {
 		return
 	}
+	s.registryMu.Lock()
+	defer s.registryMu.Unlock()
 	records, err := ticketflow.LoadConnections(s.ticketRoot())
 	if err != nil {
 		fail(w, 500, "Could not read the ticket connection registry")
@@ -309,7 +375,8 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, id str
 	} else if input.Config.TokenEnv != "" {
 		record.Token = ""
 	}
-	if _, err := record.Prepared(); err != nil {
+	config, err := record.Prepared()
+	if err != nil {
 		fail(w, 400, s.connectionError(err, record.Config, record.Token))
 		return
 	}
@@ -317,33 +384,117 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, id str
 		fail(w, 409, "Changing the account or repository resets this connection's tracked cases and procedure. Confirm the reset to continue.")
 		return
 	}
-	records[position] = record
-	if err := ticketflow.SaveConnections(s.ticketRoot(), records); err != nil {
-		fail(w, 500, "Could not save the ticket connection registry")
+	if input.Token == nil && record.Token != "" && !sameTicketAccount(record.Config, previous.Config) {
+		fail(w, 400, tokenAgain)
 		return
 	}
-	if existing := s.ticketConnection(id); existing != nil {
-		_ = existing.flow.Close()
-		s.replaceTicketConnection(id, nil)
+	// Refuse everything that can be checked while the live flow still runs.
+	records[position] = record
+	if err = ticketflow.ValidateConnections(records); err == nil {
+		err = s.checkTokenEnv(record.Config)
 	}
-	if ticketflow.SourceAccount(record.Config) != ticketflow.SourceAccount(previous.Config) {
-		if stateDir, dirErr := ticketflow.ConnectionStateDir(s.ticketRoot(), id); dirErr == nil {
-			_ = os.RemoveAll(stateDir)
-		}
+	if existing := s.ticketConnection(id); err == nil && existing != nil {
+		err = existing.flow.CheckConfig(config)
 	}
-	conn, err := s.openTicketConnection(record)
+	if err == nil {
+		err = s.swapTicketConnection(previous, record, records)
+	}
 	if err != nil {
 		s.recordAudit(actorFrom(r.Context()), "ticket.connection.update", id, "error", record.Config.Provider())
-		fail(w, 502, s.connectionError(err, record.Config, record.Token))
+		if errors.Is(err, errTicketRegistry) {
+			fail(w, 500, err.Error())
+			return
+		}
+		fail(w, 400, s.connectionError(err, record.Config, record.Token))
 		return
 	}
-	s.replaceTicketConnection(id, conn)
-	conn.flow.Start(s.ctx)
 	s.recordAudit(actorFrom(r.Context()), "ticket.connection.update", id, "ok", record.Config.Provider())
 	jsonResponse(w, 200, map[string]string{"id": id})
 }
 
+var errTicketRegistry = errors.New("Could not save the ticket connection registry")
+
+// swapTicketConnection replaces a connection's live flow, state, and record
+// together. A state directory admits one open flow, so the old flow closes
+// first. On failure it reopens with its record and state unchanged.
+func (s *Server) swapTicketConnection(previous, record ticketflow.Connection, records []ticketflow.Connection) (err error) {
+	stateDir, err := ticketflow.ConnectionStateDir(s.ticketRoot(), record.ID)
+	if err != nil {
+		return err
+	}
+	existing := s.ticketConnection(record.ID)
+	if existing != nil {
+		_ = existing.flow.Close()
+		s.replaceTicketConnection(record.ID, nil)
+	}
+	var conn *ticketConn
+	retired := ""
+	defer func() {
+		if err == nil {
+			return
+		}
+		if conn != nil {
+			_ = conn.flow.Close()
+		}
+		if retired != "" {
+			_ = os.RemoveAll(stateDir)
+			_ = os.Rename(retired, stateDir)
+		}
+		if existing == nil {
+			return
+		}
+		restored, openErr := s.openTicketConnection(previous)
+		if openErr != nil {
+			s.reportTicketError(previous, openErr)
+			return
+		}
+		s.replaceTicketConnection(record.ID, restored)
+		restored.flow.Start(s.ctx)
+	}()
+	if !sameTicketAccount(record.Config, previous.Config) {
+		// Keep the old account's state until the new record is saved.
+		if err := os.RemoveAll(stateDir + retiredState); err != nil {
+			return errTicketRegistry
+		}
+		switch err := os.Rename(stateDir, stateDir+retiredState); {
+		case err == nil:
+			retired = stateDir + retiredState
+		case !errors.Is(err, os.ErrNotExist):
+			return errTicketRegistry
+		}
+	}
+	if conn, err = s.openTicketConnection(record); err != nil {
+		return err
+	}
+	if ticketflow.SaveConnections(s.ticketRoot(), records) != nil {
+		return errTicketRegistry
+	}
+	if retired != "" {
+		_ = os.RemoveAll(retired)
+	}
+	s.replaceTicketConnection(record.ID, conn)
+	conn.flow.Start(s.ctx)
+	return nil
+}
+
+const retiredState = ".reset"
+
+func (s *Server) removeTicketState(id string) {
+	if stateDir, err := ticketflow.ConnectionStateDir(s.ticketRoot(), id); err == nil {
+		_ = os.RemoveAll(stateDir)
+		_ = os.RemoveAll(stateDir + retiredState)
+	}
+}
+
+const tokenAgain = "Enter the token again. A saved token is only used with the account it was saved for."
+
+func sameTicketAccount(a, b ticketflow.Config) bool {
+	return a.Provider() == b.Provider() && ticketflow.SourceAccount(a) == ticketflow.SourceAccount(b)
+}
+
 func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request, id string) {
+	s.registryMu.Lock()
+	defer s.registryMu.Unlock()
 	records, err := ticketflow.LoadConnections(s.ticketRoot())
 	if err != nil {
 		fail(w, 500, "Could not read the ticket connection registry")
@@ -368,25 +519,39 @@ func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request, id str
 	}
 	if existing := s.ticketConnection(id); existing != nil {
 		_ = existing.flow.Close()
-		s.replaceTicketConnection(id, nil)
 	}
-	if stateDir, dirErr := ticketflow.ConnectionStateDir(s.ticketRoot(), id); dirErr == nil {
-		_ = os.RemoveAll(stateDir)
-	}
+	s.replaceTicketConnection(id, nil)
+	s.removeTicketState(id)
 	s.recordAudit(actorFrom(r.Context()), "ticket.connection.delete", id, "ok", "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) connectionError(err error, config ticketflow.Config, token string) string {
+	if errors.Is(err, ticketflow.ErrInvalidProcedure) {
+		return "The saved procedures use a write, limit, namespace, or filter that these settings do not allow. " +
+			"Keep the settings they need, or change the procedures first. If the connection is not running, remove it and add it again."
+	}
 	secrets := append(s.secretList(), token, os.Getenv(config.TokenEnv))
 	detail, _ := report.Redacted(err.Error(), secrets...)
 	return detail
 }
 
-func (s *Server) testConnection(w http.ResponseWriter, r *http.Request, config ticketflow.Config, token string) {
+func (s *Server) testConnection(w http.ResponseWriter, r *http.Request, id string, config ticketflow.Config, token string) {
 	probe, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	err := ticketflow.VerifySource(probe, config.WithToken(token))
+	err := s.checkTokenEnv(config)
+	if err == nil {
+		err = ticketflow.VerifySource(probe, config.WithToken(token))
+	}
+	// A test sends a credential, so the log names where it went.
+	outcome, detail := "ok", "invalid settings"
+	if err != nil {
+		outcome = "error"
+	}
+	if _, invalid := (ticketflow.Connection{Config: config, Token: token}).Prepared(); invalid == nil {
+		detail = config.Provider() + " " + ticketflow.SourceAccount(config)
+	}
+	s.recordAudit(actorFrom(r.Context()), "ticket.connection.test", id, outcome, detail)
 	if err != nil {
 		if probe.Err() != nil {
 			fail(w, 504, "The source did not answer the connection test in time")
@@ -411,13 +576,18 @@ func (s *Server) testSavedConnection(w http.ResponseWriter, r *http.Request, id 
 	if input.Token == nil && input.Config.TokenEnv == "" {
 		if records, err := ticketflow.LoadConnections(s.ticketRoot()); err == nil {
 			for _, record := range records {
-				if record.ID == id {
-					token = record.Token
+				if record.ID != id || record.Token == "" {
+					continue
 				}
+				if !sameTicketAccount(record.Config, input.Config) {
+					fail(w, 400, tokenAgain)
+					return
+				}
+				token = record.Token
 			}
 		}
 	}
-	s.testConnection(w, r, input.Config, token)
+	s.testConnection(w, r, id, input.Config, token)
 }
 
 func derefToken(token *string) string {

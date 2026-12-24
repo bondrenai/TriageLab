@@ -200,3 +200,43 @@ func TestGitOpsNeverAdoptsLocalConnection(t *testing.T) {
 		t.Fatal("collision not reported")
 	}
 }
+
+func TestGitOpsRebindsAfterInterruptedFirstWrite(t *testing.T) {
+	s, _, key := managedFixture(t)
+	dir := filepath.Join(s.ticketRoot(), "gitops", key)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, ".source")
+	if err := os.WriteFile(source, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(t, s)
+	if s.ticketConnection(key[:8]) == nil {
+		t.Fatal("an interrupted bind blocked the connection permanently")
+	}
+	entries, err := filepath.Glob(filepath.Join(dir, ".source*"))
+	info, statErr := os.Stat(source)
+	if err != nil || statErr != nil || len(entries) != 1 || info.Size() == 0 || info.Mode().Perm() != 0o600 {
+		t.Fatalf("identity not bound: %v %v %v", entries, err, statErr)
+	}
+	// A complete identity still refuses another source.
+	if err := bindManagedSource(dir, ticketflow.Config{Source: "github", Repository: "acme/another"}); err == nil {
+		t.Fatal("bound state was adopted by another source")
+	}
+}
+
+func TestGitOpsReportsOnlyTheBadlyNamedConnection(t *testing.T) {
+	s, f, key := managedFixture(t)
+	dotted := f.snapshot.Connections[0]
+	dotted.Metadata.Name, dotted.Metadata.UID = "issues.eu", "uid-dotted"
+	f.snapshot.Connections = append(f.snapshot.Connections, dotted)
+	reconcile(t, s)
+	if s.ticketConnection(key[:8]) == nil {
+		t.Fatal("a badly named connection stopped another one")
+	}
+	if len(s.ticketConnections()) != 1 || len(f.statuses) != 2 ||
+		f.statuses[0].Conditions[0].Reason != "Reconciled" || f.statuses[1].Conditions[0].Reason != "InvalidConfiguration" {
+		t.Fatalf("badly named connection not reported: %+v", f.statuses)
+	}
+}

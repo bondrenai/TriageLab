@@ -30,9 +30,19 @@ const (
 	maxReadBytes   = 32 << 10
 	maxSearchBytes = 48 << 10
 	maxFindLimit   = 200
+
+	// Heap bytes per element, for the memory estimate. A map slot is counted
+	// at the lowest load a growing map has.
+	termSlotBytes    = 64
+	postingListBytes = 40
+	chunkBytes       = 16
+	fileBytes        = 48 + 64 // and its slot in byPath
 )
 
-var errIndexText = errors.New("could not read the indexed source text")
+var (
+	errIndexText     = errors.New("could not read the indexed source text")
+	errIndexTooLarge = errors.New("the repository's text is too varied to index within the memory limit; an admin can narrow it with include or exclude globs")
+)
 
 // indexedFile locates one file's text inside the index's text file.
 type indexedFile struct {
@@ -77,11 +87,13 @@ type RepoIndex struct {
 	terms     map[string]int32
 	postings  []postingList
 	avgDocLen float64
+	heapBytes int64 // running part of memory(): strings and posting data
 }
 
 // BuildIndex indexes the files each yields, one at a time, keeping their text
-// in a temporary file in dir (the system default when empty).
-func BuildIndex(dir string, meta casefile.Repository, each func(func(coderepo.File) error) error) (_ *RepoIndex, err error) {
+// in a temporary file in dir (the system default when empty). It fails with
+// errIndexTooLarge once the index needs more than maxMemory bytes.
+func BuildIndex(dir string, maxMemory int64, meta casefile.Repository, each func(func(coderepo.File) error) error) (_ *RepoIndex, err error) {
 	text, err := os.CreateTemp(dir, ".index-text-")
 	if err != nil {
 		return nil, errors.New("could not create the index text file")
@@ -106,6 +118,9 @@ func BuildIndex(dir string, meta casefile.Repository, each func(func(coderepo.Fi
 			return errors.New("could not write the index text file")
 		}
 		totalLen += idx.add(f)
+		if idx.memory() > maxMemory {
+			return errIndexTooLarge
+		}
 		return nil
 	}); err != nil {
 		return nil, err
@@ -139,6 +154,7 @@ func (idx *RepoIndex) add(f coderepo.File) int {
 	fileIdx := int32(len(idx.files))
 	idx.files = append(idx.files, indexedFile{path: f.Path, sha256: f.SHA256, offset: idx.textBytes, size: int64(len(f.Content))})
 	idx.textBytes += int64(len(f.Content))
+	idx.heapBytes += int64(len(f.Path) + len(f.SHA256))
 	lines := splitLines(string(f.Content))
 	pathTokens := tokenize(f.Path)
 	// Windows overlap, so each line is tokenized once and counted per window.
@@ -172,9 +188,12 @@ func (idx *RepoIndex) add(f coderepo.File) int {
 				// A token is a slice of its file; a clone keeps the file collectable.
 				idx.terms[strings.Clone(tok)] = term
 				idx.postings = append(idx.postings, postingList{})
+				idx.heapBytes += int64(len(tok)) + 8 // rounded up by the allocator
 			}
 			list := &idx.postings[term]
+			held := cap(list.data)
 			list.data = binary.AppendUvarint(binary.AppendUvarint(list.data, id-list.last), uint64(count))
+			idx.heapBytes += int64(cap(list.data) - held)
 			list.last = id
 			list.docs++
 		}
@@ -183,6 +202,13 @@ func (idx *RepoIndex) add(f coderepo.File) int {
 		}
 	}
 	return total
+}
+
+// memory estimates the heap the index holds. The number of distinct tokens
+// decides it, so it can be a small part of the text or many times its size.
+func (idx *RepoIndex) memory() int64 {
+	return idx.heapBytes + int64(len(idx.terms))*termSlotBytes + int64(cap(idx.postings))*postingListBytes +
+		int64(cap(idx.chunks))*chunkBytes + int64(cap(idx.files))*fileBytes
 }
 
 func (idx *RepoIndex) FileCount() int { return len(idx.files) }

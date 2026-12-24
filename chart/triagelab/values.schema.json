@@ -22,11 +22,13 @@
         "template": {"type": "string", "minLength": 1},
         "user_id": {"type": "string", "minLength": 1},
         "token_env": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+        "token_file": {"type": "string", "minLength": 1, "maxLength": 4096},
         "allow_cluster_http": {"type": "boolean"},
         "investigation_timeout": {"type": "integer", "minimum": 1, "maximum": 3000},
         "process_timeout": {"type": "integer", "minimum": 1},
         "sandbox_ttl": {"type": "integer", "minimum": 1, "maximum": 3600},
         "max_experiments": {"type": "integer", "minimum": 1, "maximum": 32},
+        "max_queued_runs": {"type": "integer", "minimum": 0, "maximum": 16},
         "poll_interval": {"type": "integer", "minimum": 1, "maximum": 10},
         "request_timeout": {"type": "integer", "minimum": 1, "maximum": 60},
         "max_output_bytes": {"type": "integer", "minimum": 1, "maximum": 4194304},
@@ -36,6 +38,12 @@
             "type": "array",
             "items": {"type": "string"}
           }
+        },
+        "run_namespaces": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {"type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}
         }
       },
       "required": ["endpoint", "namespace", "agent", "template", "user_id", "token_env"]

@@ -123,6 +123,10 @@ func (s *Server) pauseRun(w http.ResponseWriter, r *http.Request, id string) {
 			fail(w, http.StatusConflict, "This kagent controller cannot retain a paused workspace. Let the investigation finish or stop it; pausing requires the TriageLab controller fork.")
 			return
 		}
+		if errors.Is(err, investigation.ErrSteerPending) {
+			fail(w, http.StatusConflict, "Steering is queued for this round. Pause after the next round starts.")
+			return
+		}
 		fail(w, http.StatusConflict, "The investigation cannot pause at this stage. Refresh its status and try again.")
 		return
 	}

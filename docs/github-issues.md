@@ -123,7 +123,8 @@ draft, post it manually in GitHub, and choose **Refresh issue** after the author
 replies. Waiting and drafting do not allocate a sandbox or call a model.
 
 Every send is reserved in durable case state first. A confirmed receipt records
-the GitHub comment ID; confirmed comments are not resent. A timeout, unexpected
+the GitHub comment ID; confirmed comments are not resent. A failure before
+sending releases the reservation so the send can be tried again. A timeout, unexpected
 response, or missing receipt leaves delivery unconfirmed across restarts. Inspect
 the issue in GitHub; TriageLab does not automatically retry an uncertain send.
 Before sending, the connector rechecks the issue and comments. GitHub

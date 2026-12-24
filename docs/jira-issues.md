@@ -103,7 +103,8 @@ Actual: The deadline expires after five milliseconds.
 
 Attach sanitized files that meet the procedure's attachment rules to the
 issue. See the [workspace guide](../docs-site/src/content/docs/guides/workspace.mdx#ticket-evidence-files)
-for supported file types. Attachments
+for supported file types. Only files uploaded by the issue's reporter count as
+evidence; files from anyone else on the issue are ignored. Attachments
 download through the authorized Jira content endpoint, which answers with one
 signed redirect to Atlassian's media host; the site credential never travels
 to that host and the signed URL itself is the grant. A changed host or shape
@@ -148,9 +149,11 @@ Jira, and choose **Refresh issue** after the requester replies. Waiting and
 drafting do not allocate a sandbox or call a model.
 
 Every send is reserved in durable case state first. A confirmed receipt
-records the Jira comment id and is validated against the returned comment.
-A timeout, unexpected response, or missing receipt leaves delivery
-unconfirmed across restarts. Inspect the issue in Jira; TriageLab does not
+records the Jira comment id and is validated against the returned comment,
+including its visibility on Jira Service Management issues.
+A failure before sending releases the reservation so the send can be tried
+again. A timeout, unexpected response, or missing or mismatched receipt leaves
+delivery unconfirmed across restarts. Inspect the issue in Jira; TriageLab does not
 automatically retry an uncertain send. Before sending, the connector
 rechecks the issue and conversation. Jira does not support conditional
 writes for comments, so another edit can still occur between that check and

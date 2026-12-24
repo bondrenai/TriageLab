@@ -158,17 +158,21 @@ func flagTable(flags *flag.FlagSet) string {
 	return b.String()
 }
 
-// flagReference matches an existing code span or a bare --flag. Markdown
-// renderers with smart punctuation turn a bare double hyphen into a dash, so
-// a flag named in running text must be a code span to stay copyable.
-var flagReference = regexp.MustCompile("`[^`]*`|\\B--[a-z][a-z0-9-]*")
+// flagReference matches an existing code span, a bare --flag, or an opening
+// angle bracket. Markdown renderers with smart punctuation turn a bare double
+// hyphen into a dash, so a flag named in running text must be a code span to
+// stay copyable, and they drop a placeholder like <output> as an HTML element.
+var flagReference = regexp.MustCompile("`[^`]*`|\\B--[a-z][a-z0-9-]*|<")
 
 // markdownCell prepares text for a Markdown table cell: bare --flag
-// references become code spans and pipes are escaped.
+// references become code spans, and pipes and angle brackets are escaped.
 func markdownCell(s string) string {
 	s = flagReference.ReplaceAllStringFunc(s, func(match string) string {
 		if strings.HasPrefix(match, "`") {
 			return match
+		}
+		if match == "<" {
+			return "&lt;"
 		}
 		return "`" + match + "`"
 	})

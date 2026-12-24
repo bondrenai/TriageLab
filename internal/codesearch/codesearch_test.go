@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -26,6 +27,7 @@ type stubFetcher struct {
 	branch atomic.Pointer[string] // what any unpinned ref resolves to
 	hold   chan struct{}          // when set, Fetch waits for it to close
 	err    error
+	mode   string // whole when empty
 }
 
 func (f *stubFetcher) Resolve(_ context.Context, entries []coderepo.Entry, selections []coderepo.Selection) ([]casefile.Repository, error) {
@@ -44,15 +46,22 @@ func (f *stubFetcher) Fetch(_ context.Context, _ string, entries []coderepo.Entr
 	if f.hold != nil {
 		<-f.hold
 	}
+	if f.err != nil {
+		return nil, f.err
+	}
 	entry := entries[0]
 	commit := selections[0].Ref
 	files := f.files[strings.ToLower(entry.Repository.Repository)]
+	mode := f.mode
+	if mode == "" {
+		mode = coderepo.ModeWhole
+	}
 	return []coderepo.Snapshot{{
 		Metadata: casefile.Repository{
 			Repository: entry.Repository.Repository,
 			Ref:        commit,
 			Commit:     commit,
-			Mode:       coderepo.ModeWhole,
+			Mode:       mode,
 			FileCount:  len(files),
 			Eligible:   len(files),
 		},
@@ -290,7 +299,7 @@ func source(path, content string) coderepo.File {
 
 func testIndex(t *testing.T, files ...coderepo.File) *RepoIndex {
 	t.Helper()
-	idx, err := BuildIndex(t.TempDir(), casefile.Repository{Repository: "acme/app", Commit: strings.Repeat("a", 40)}, func(add func(coderepo.File) error) error {
+	idx, err := BuildIndex(t.TempDir(), maxIndexMemory, casefile.Repository{Repository: "acme/app", Commit: strings.Repeat("a", 40)}, func(add func(coderepo.File) error) error {
 		for _, file := range files {
 			if err := add(file); err != nil {
 				return err
@@ -376,6 +385,108 @@ func TestLeastRecentlyUsedIndexIsEvicted(t *testing.T) {
 	srv.evictLocked()
 	if len(srv.indexes) != 1 || srv.indexes[cacheKey(entry, fmt.Sprintf("%040x", 1))] == nil {
 		t.Fatalf("text bound kept %d indexes", len(srv.indexes))
+	}
+	// So does the estimated memory.
+	load(2)
+	load(3)
+	for _, cached := range srv.indexes {
+		cached.index.textBytes, cached.index.heapBytes = 1, maxCachedMemory/2
+	}
+	srv.evictLocked()
+	if len(srv.indexes) != 1 || srv.indexes[cacheKey(entry, fmt.Sprintf("%040x", 3))] == nil {
+		t.Fatalf("memory bound kept %d indexes", len(srv.indexes))
+	}
+}
+
+// distinctText is n lines of identifiers that never repeat, the text that
+// needs the most index memory for its size.
+func distinctText(seed, n int) string {
+	var b strings.Builder
+	for i := range n {
+		for j := range 8 {
+			fmt.Fprintf(&b, "%07x ", uint32((seed*n+i)*8+j)*2654435761>>4)
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func TestIndexMemoryEstimateMatchesTheHeap(t *testing.T) {
+	heap := func() int64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	for name, content := range map[string]func(int) string{
+		"distinct identifiers": func(i int) string { return distinctText(i, 2000) },
+		"code": func(i int) string {
+			var b strings.Builder
+			for n := range 2000 {
+				fmt.Fprintf(&b, "func handle%d(request%d Request) error { return process(request%d, %d) }\n", n, n%50, n%50, i)
+			}
+			return b.String()
+		},
+	} {
+		before := heap()
+		idx, err := BuildIndex(t.TempDir(), maxIndexMemory, casefile.Repository{}, func(add func(coderepo.File) error) error {
+			for i := range 30 {
+				if err := add(source(fmt.Sprintf("data/%d.txt", i), content(i))); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		held, estimate := heap()-before, idx.memory()
+		if estimate < held*8/10 || estimate > held*2 {
+			t.Errorf("%s: estimated %d bytes for a heap of %d", name, estimate, held)
+		}
+		runtime.KeepAlive(idx)
+	}
+}
+
+func TestCommitPastTheIndexMemoryLimitIsRefusedWithoutRebuilding(t *testing.T) {
+	fetcher := &stubFetcher{files: map[string][]coderepo.File{
+		"acme/data": {source("ids.txt", distinctText(0, 2000))},
+		"acme/app":  {source("main.go", "package main\n")},
+	}}
+	srv := newTestServer(t, fetcher, "acme/data", "acme/app")
+	srv.maxMemory = 256 << 10
+	for range 3 {
+		_, err := srv.handleSearchCode(t.Context(), SearchCodeInput{Repository: "acme/data", Commit: strings.Repeat("b", 40), Queries: []string{"id"}})
+		if !errors.Is(err, errIndexTooLarge) {
+			t.Fatalf("expected the memory limit, got %v", err)
+		}
+	}
+	if fetcher.calls.Load() != 1 {
+		t.Fatalf("a refused commit was built %d times", fetcher.calls.Load())
+	}
+	if _, err := srv.handleFindFiles(t.Context(), FindFilesInput{Repository: "acme/app"}); err != nil {
+		t.Fatalf("another repository became unavailable: %v", err)
+	}
+	// Nothing else is remembered: a failed download is tried again.
+	fetcher.err = errors.New("GitHub repository request failed")
+	for range 2 {
+		if _, err := srv.handleFindFiles(t.Context(), FindFilesInput{Repository: "acme/app", Commit: strings.Repeat("c", 40)}); err == nil {
+			t.Fatal("expected the download to fail")
+		}
+	}
+	if fetcher.calls.Load() != 4 {
+		t.Fatalf("a failed download was not retried: %d fetches", fetcher.calls.Load())
+	}
+}
+
+func TestReadOfAnUnindexedPathSaysWhatThatProves(t *testing.T) {
+	for mode, want := range map[string]string{coderepo.ModeSample: "may still exist", coderepo.ModeWhole: "excluded"} {
+		fetcher := &stubFetcher{mode: mode, files: map[string][]coderepo.File{"acme/app": {source("main.go", "package main\n")}}}
+		_, err := newTestServer(t, fetcher, "acme/app").handleReadCode(t.Context(), ReadCodeInput{Path: "billing/ledger.go"})
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "not present in the indexed commit") {
+			t.Errorf("%s: %v", mode, err)
+		}
 	}
 }
 

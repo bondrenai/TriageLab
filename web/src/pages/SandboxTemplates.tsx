@@ -15,7 +15,8 @@ export function SandboxTemplateEditor({ egressChoices, egressStatus, onPreview, 
   editor: DefinitionEditor<"sandboxes">;
 }) {
   const saved = editor.initial;
-  const initialEnv = saved?.env ?? [];
+  // Row ids index the list as it was when the editor opened; saving replaces editor.initial.
+  const [initialEnv] = useState(() => saved?.env ?? []);
   const [rows, setRows] = useState(() => initialEnv.map((_, index) => index + 1));
   const nextRow = useRef(rows.length);
   const [selected, setSelected] = useState<string[]>(saved?.egress_policy_refs ?? []);
@@ -53,8 +54,8 @@ export function SandboxTemplateEditor({ egressChoices, egressStatus, onPreview, 
     <Panel title="Environment defaults" aside={<span className="quiet text-meta">Optional</span>}><div className="panel-body agent-fields">
       <p className="field-help">Literal variables for the sandbox workload. Do not enter credentials: the code under investigation can read them.</p>
       {rows.map((id, index) => <div key={id} className="agent-field-grid">
-        <Field label="Name"><input name={`env-name-${id}`} defaultValue={initialEnv[index]?.name} className="field mono" placeholder="MAX_RETRIES" maxLength={128} /></Field>
-        <Field label="Value"><input name={`env-value-${id}`} defaultValue={initialEnv[index]?.value} className="field mono" maxLength={4096} /></Field>
+        <Field label="Name"><input name={`env-name-${id}`} defaultValue={initialEnv[id - 1]?.name} className="field mono" placeholder="MAX_RETRIES" maxLength={128} /></Field>
+        <Field label="Value"><input name={`env-value-${id}`} defaultValue={initialEnv[id - 1]?.value} className="field mono" maxLength={4096} /></Field>
         <Button type="button" variant="ghost" aria-label={`Remove environment variable ${index + 1}`} onClick={() => setRows(previous => previous.filter(row => row !== id))}><X size={15} aria-hidden="true" />Remove</Button>
       </div>)}
       <div><Button type="button" onClick={() => setRows(previous => [...previous, ++nextRow.current])} disabled={rows.length >= 100}><Plus size={16} aria-hidden="true" />Add variable</Button></div>
@@ -90,7 +91,8 @@ export function EgressPolicyEditor({ onPreview, deployment, editor }: {
   editor: DefinitionEditor<"egress-policies">;
 }) {
   const saved = editor.initial;
-  const initialDestinations = saved?.destinations ?? [];
+  // Row ids index the list as it was when the editor opened; saving replaces editor.initial.
+  const [initialDestinations] = useState(() => saved?.destinations ?? []);
   const [rows, setRows] = useState(() => initialDestinations.map((_, index) => index + 1));
   const nextRow = useRef(rows.length);
 
@@ -122,14 +124,14 @@ export function EgressPolicyEditor({ onPreview, deployment, editor }: {
       <p className="field-help">Origins are a scheme, host, and optional port. A wildcard replaces the leftmost label only, for example https://*.example.com.</p>
       {rows.map((id, index) => <fieldset key={id} className="agent-inset agent-fields">
         <legend className="field-label">Destination {index + 1}</legend>
-        <Field label="Origin"><input name={`origin-${id}`} defaultValue={initialDestinations[index]?.origin} className="field mono" placeholder="https://pypi.org" required maxLength={2048} /></Field>
+        <Field label="Origin"><input name={`origin-${id}`} defaultValue={initialDestinations[id - 1]?.origin} className="field mono" placeholder="https://pypi.org" required maxLength={270} /></Field>
         <div className="agent-field-grid">
-          <Field label="Auth header (optional)"><input name={`header-${id}`} defaultValue={initialDestinations[index]?.header} className="field mono" placeholder="Authorization" maxLength={128} /></Field>
-          <Field label="Value prefix (optional)"><input name={`prefix-${id}`} defaultValue={initialDestinations[index]?.prefix} className="field mono" placeholder="Bearer " maxLength={256} /></Field>
+          <Field label="Auth header (optional)"><input name={`header-${id}`} defaultValue={initialDestinations[id - 1]?.header} className="field mono" placeholder="Authorization" maxLength={128} /></Field>
+          <Field label="Value prefix (optional)"><input name={`prefix-${id}`} defaultValue={initialDestinations[id - 1]?.prefix} className="field mono" placeholder="Bearer " maxLength={256} /></Field>
         </div>
         <div className="agent-field-grid">
-          <Field label="Secret name (optional)"><input name={`secret-name-${id}`} defaultValue={initialDestinations[index]?.secret_name} className="field mono" maxLength={253} /></Field>
-          <Field label="Secret key (optional)"><input name={`secret-key-${id}`} defaultValue={initialDestinations[index]?.secret_key} className="field mono" maxLength={253} /></Field>
+          <Field label="Secret name (optional)"><input name={`secret-name-${id}`} defaultValue={initialDestinations[id - 1]?.secret_name} className="field mono" maxLength={253} /></Field>
+          <Field label="Secret key (optional)"><input name={`secret-key-${id}`} defaultValue={initialDestinations[id - 1]?.secret_key} className="field mono" maxLength={253} /></Field>
         </div>
         <p className="field-help">The gateway injects the header from the Secret; its value never reaches the sandbox.</p>
         <div><Button type="button" variant="ghost" aria-label={`Remove destination ${index + 1}`} onClick={() => setRows(previous => previous.filter(row => row !== id))}><X size={15} aria-hidden="true" />Remove destination</Button></div>

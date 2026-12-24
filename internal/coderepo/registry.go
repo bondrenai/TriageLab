@@ -68,8 +68,8 @@ type Selection struct {
 	ID   string `json:"id"`
 	Ref  string `json:"ref,omitempty"`
 	Role string `json:"role,omitempty"`
-	// Hint ranks paths locally. TriageLab derives it from the case description
-	// and the role; it is never read from input nor sent to GitHub.
+	// Hint ranks the paths of a sampled repository locally; the code-search
+	// server passes the first tool call's query. It is never sent to GitHub.
 	Hint string `json:"-"`
 }
 

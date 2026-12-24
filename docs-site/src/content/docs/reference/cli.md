@@ -94,7 +94,7 @@ triagelab serve [options]
 | `--assets` | web/dist | built frontend directory |
 | `--auth` | (none) | optional sign-in configuration JSON with an oidc section |
 | `--chat` | (none) | optional results chat model configuration JSON |
-| `--clients` | (none) | API client file for OAuth access (default <output>/.auth/clients.json) |
+| `--clients` | (none) | API client file for OAuth access (default &lt;output>/.auth/clients.json) |
 | `--config` | (none) | JSON configuration (default: built-in localhost settings) |
 | `--gitops` | (none) | optional GitOps JSON configuration for TicketConnection and TicketProcedure reconciliation |
 | `--listen` | 127.0.0.1:8080 | loopback address for the private web UI |
@@ -104,7 +104,7 @@ triagelab serve [options]
 | `--status-kubeconfig` | (none) | explicit Kubernetes config for live deployment status and optional saves |
 | `--telemetry` | (none) | optional OTLP telemetry configuration exporting logs, metrics, and traces |
 | `--tickets` | (none) | optional Zendesk, GitHub, GitLab, Linear, Bondren, or Jira case configuration (serve only) |
-| `--users` | (none) | account file for web sign-in (default <output>/.auth/users.json) |
+| `--users` | (none) | account file for web sign-in (default &lt;output>/.auth/users.json) |
 
 ## doctor
 
@@ -203,7 +203,7 @@ triagelab user <add|list|remove|set-role|set-password> [options]
 | `--password-stdin` | false | read the password from standard input |
 | `--role` | (none) | viewer, user, or admin |
 | `--username` | (none) | account name |
-| `--users` | (none) | account file (default <output>/.auth/users.json) |
+| `--users` | (none) | account file (default &lt;output>/.auth/users.json) |
 
 ## version
 

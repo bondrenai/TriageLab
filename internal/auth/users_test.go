@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStoreCreateAuthenticatePersist(t *testing.T) {
@@ -282,5 +283,71 @@ func TestChangeAccountKeepsAnEnabledAdmin(t *testing.T) {
 	// The unguarded CLI path can still make any change.
 	if err := store.Remove("bob"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFailedSaveLeavesAccountsUnchanged(t *testing.T) {
+	// The lock file's name fits the file system's limit but the temporary
+	// file's name does not, so loading works and every save fails.
+	path := filepath.Join(t.TempDir(), strings.Repeat("u", 250))
+	store, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Create("temp", "password-123", RoleAdmin); err == nil {
+		t.Fatal("create succeeded without saving")
+	}
+	if _, exists, _ := store.Lookup("temp"); exists || store.EnabledLogin() {
+		t.Fatal("account kept in memory after a failed save")
+	}
+	if err = os.WriteFile(path, []byte(`{"users":[{"username":"eve","role":"viewer","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func() error{
+		"role":     func() error { return store.SetRole("eve", RoleAdmin) },
+		"disabled": func() error { return store.SetDisabled("eve", true) },
+		"password": func() error { return store.SetPassword("eve", "password-123") },
+		"remove":   func() error { return store.Remove("eve") },
+	} {
+		if err = change(); err == nil {
+			t.Fatalf("%s change succeeded without saving", name)
+		}
+		user, exists, err := store.Lookup("eve")
+		if err != nil || !exists || user.Role != RoleViewer || user.Disabled || user.PasswordHash != "" {
+			t.Fatalf("%s change kept after a failed save: exists=%t role=%s disabled=%t %v", name, exists, user.Role, user.Disabled, err)
+		}
+	}
+}
+
+func TestAuthenticateDoesTheSameWorkForUnknownAccounts(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "users.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"alice", "off"} {
+		if err = store.Create(name, "password-123", RoleUser); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = store.SetDisabled("off", true); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Create("nologin", "", RoleUser); err != nil {
+		t.Fatal(err)
+	}
+	refuse := func(name string) time.Duration {
+		start := time.Now()
+		if _, ok := store.Authenticate(name, "wrong-password"); ok {
+			t.Fatalf("%s signed in", name)
+		}
+		return time.Since(start)
+	}
+	// Skipping the derivation is about ten thousand times faster, so a wide
+	// margin tells the two apart on a busy machine.
+	known := refuse("alice")
+	for _, name := range []string{"ghost", "off", "nologin"} {
+		if took := refuse(name); took < known/20 {
+			t.Fatalf("%s refused in %v, a known account in %v", name, took, known)
+		}
 	}
 }

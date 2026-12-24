@@ -126,7 +126,8 @@ choose **Refresh issue** after the creator replies. Waiting and drafting do
 not allocate a sandbox or call a model.
 
 Every send is reserved in durable case state first. A confirmed receipt
-records the Linear comment ID; confirmed comments are not resent. A timeout,
+records the Linear comment ID; confirmed comments are not resent. A failure
+before sending releases the reservation so the send can be tried again. A timeout,
 unexpected response, or missing receipt leaves delivery unconfirmed across
 restarts. Inspect the issue in Linear; TriageLab does not automatically retry
 an uncertain send. Before sending, the connector rechecks the issue and

@@ -28,7 +28,8 @@ verbatim to `telemetry.json` in the ConfigMap):
   in-cluster collector Service; anything else must be HTTPS.
 - `headers_env` names an environment variable holding newline-separated
   `Name: value` lines for collector authentication — headers never go through
-  configuration files or Helm values. In the chart, supply them via
+  configuration files or Helm values. The variable must be set; leave it empty
+  for a collector without authentication. In the chart, supply them via
   `telemetry.headers.value` or `telemetry.headers.secretName`.
 - `sample_ratio` controls trace sampling; `export_interval_seconds` controls
   the batch cadence.

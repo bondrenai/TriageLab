@@ -390,3 +390,18 @@ func TestCodeFenceRespectsExplicitNameAndIndentation(t *testing.T) {
 		t.Fatalf("unexpected inline blocks: %+v", blocks)
 	}
 }
+
+func TestProceduresRejectFiltersTheSourceNeverSupplies(t *testing.T) {
+	flow := openJiraFlow(t, newJiraFlowSource(), filepath.Join(t.TempDir(), "cases"),
+		Config{Source: "jira", Origin: jiraTestOrigin, Email: jiraTestEmail, Policy: Policy{Tag: "reproduce"}})
+	for name, change := range map[string]func(*Policy){
+		"priority": func(p *Policy) { p.Priorities = []string{"high"} },
+		"field":    func(p *Policy) { p.FieldID, p.FieldValue = 84, "python" },
+	} {
+		version := flow.Procedure()
+		change(&version.Procedure.Policy)
+		if _, err := flow.SaveProcedure(version.Procedure, version.Revision); !errors.Is(err, ErrInvalidProcedure) {
+			t.Errorf("Jira procedure accepted a %s filter: %v", name, err)
+		}
+	}
+}

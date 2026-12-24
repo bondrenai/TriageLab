@@ -399,3 +399,43 @@ func TestGitHubInvestigationCommentRejectsChangedPreviewAndSafeConflict(t *testi
 		t.Fatalf("safe conflict could not be reviewed and retried: %+v, %v", note, err)
 	}
 }
+
+func TestGitHubUnsentClarificationReleasesItsReservation(t *testing.T) {
+	s := newGitHubWriteSource(false)
+	s.postErr = notSentError{errors.New("GitHub returned HTTP 503")}
+	dir := filepath.Join(t.TempDir(), "cases")
+	config := githubWriteConfig()
+	flow := openGitHubWriteFlow(t, s, dir, config)
+	c := trackGitHubClarification(t, flow)
+	if _, err := flow.Clarify(t.Context(), 42, c.Revision); !errors.Is(err, s.postErr) {
+		t.Fatalf("unsent clarification outcome: %v", err)
+	}
+	if err := flow.Close(); err != nil {
+		t.Fatal(err)
+	}
+	flow = openGitHubWriteFlow(t, s, dir, config)
+	saved := flow.Cases()[0]
+	if saved.State != "ask" || len(saved.Questions) != 0 || saved.ClarificationApproval != "" || !strings.Contains(saved.Reason, "not sent") {
+		t.Fatalf("unsent clarification kept its reservation: %+v", saved)
+	}
+	s.postErr = nil
+	c, err := flow.Clarify(t.Context(), 42, c.Revision)
+	if err != nil || c.State != "waiting" || len(c.Questions) != 1 || c.Questions[0].Status != "sent" {
+		t.Fatalf("clarification could not be retried: %+v, %v", c, err)
+	}
+}
+
+func TestGitHubUnsentInvestigationCommentReleasesItsReservation(t *testing.T) {
+	s := newGitHubWriteSource(true)
+	s.postErr = notSentError{errors.New("GitHub returned HTTP 503")}
+	flow := openGitHubWriteFlow(t, s, filepath.Join(t.TempDir(), "cases"), githubWriteConfig())
+	id, saved := completedGitHubReport(t, flow)
+	preview := flow.NotePreview(id, saved)
+	if _, err := flow.PostNote(t.Context(), id, saved, preview.Plan, ""); !errors.Is(err, s.postErr) || flow.Cases()[0].Note != nil {
+		t.Fatalf("unsent comment kept its reservation: %+v, %v", flow.Cases()[0].Note, err)
+	}
+	s.postErr = nil
+	if note, err := flow.PostNote(t.Context(), id, saved, preview.Plan, ""); err != nil || note.Status != "posted" {
+		t.Fatalf("comment could not be retried: %+v, %v", note, err)
+	}
+}

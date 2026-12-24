@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { APIError } from "../lib/api-client";
-import { askResultChat, getResultChat } from "../lib/result-chat";
+import { askResultChat, getResultChat, showAskedQuestion } from "../lib/result-chat";
 import { queryKeys } from "../lib/query-keys";
 import type { ResultChat } from "../lib/types/result-chat";
 
@@ -35,7 +35,7 @@ export function useAskResultChat(id: string) {
   return useMutation({
     mutationFn: (message: string) => askResultChat(id, message),
     retry: false,
-    onSuccess: chat => client.setQueryData(queryKeys.resultChat(id), chat),
+    onSuccess: chat => showAskedQuestion(client, queryKeys.resultChat(id), chat),
     onError: () => client.invalidateQueries({ queryKey: queryKeys.resultChat(id), exact: true }),
   });
 }

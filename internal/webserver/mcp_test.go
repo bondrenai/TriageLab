@@ -291,6 +291,36 @@ func TestMCPReadSeparatesModelFromRoundScopedEvidenceAndPrivateState(t *testing.
 	}
 }
 
+func TestMCPReadsRoundsThatOverranTheExperimentLimit(t *testing.T) {
+	s := newTestServer(t, nil)
+	experiments := make([]any, 150)
+	for i := range experiments {
+		experiments[i] = map[string]any{"process_id": fmt.Sprintf("p%d", i), "stdout": fmt.Sprintf("output %d", i)}
+	}
+	saved := map[string]any{"run_id": retainedRunID, "round": 1, "experiments": experiments}
+	if err := report.Write(filepath.Join(s.directory, retainedRunID), saved); err != nil {
+		t.Fatal(err)
+	}
+	handler := s.newMCPHandler()
+	viewer := mcpIdentity(auth.RoleViewer)
+	for offset, want := range map[int]int{0: 100, 100: 50} {
+		result := mcpCall(t, handler, viewer, "get_investigation", mcpGetInput{RunID: retainedRunID, ProcessOffset: offset, ProcessLimit: 100})
+		var view struct {
+			ProcessCount int `json:"process_count"`
+			Processes    []map[string]any
+			HasMore      bool `json:"has_more_processes"`
+		}
+		if result.IsError || json.Unmarshal(result.StructuredContent, &view) != nil ||
+			view.ProcessCount != 150 || len(view.Processes) != want || view.HasMore != (offset == 0) {
+			t.Fatalf("processes from %d: %+v", offset, result)
+		}
+	}
+	result := mcpCall(t, handler, viewer, "get_process_evidence", mcpEvidenceInput{RunID: retainedRunID, Round: 1, ProcessID: "p149"})
+	if result.IsError || !strings.Contains(string(result.StructuredContent), "output 149") {
+		t.Fatalf("evidence past the limit: %+v", result)
+	}
+}
+
 func TestMCPTextPagesAreBoundedAndSnapshotBound(t *testing.T) {
 	data := []byte("A€😀B" + strings.Repeat("z", 100))
 	var complete strings.Builder

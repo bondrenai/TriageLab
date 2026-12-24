@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bondrenai/TriageLab/internal/casefile"
 )
@@ -69,8 +70,11 @@ func jiraIssueJSON() string {
 		`"status":{"name":"In Progress","statusCategory":{"key":"indeterminate"}},` +
 		`"labels":["reproduce"],` +
 		`"reporter":{"accountId":"` + jiraReporterID + `","displayName":"Reporter","emailAddress":"reporter@example.com"},` +
-		`"attachment":[{"id":"` + jiraAttachmentID + `","filename":"app.py","size":17,"mimeType":"text/x-python"}]}}`
+		jiraAttachmentJSON + `}}`
 }
+
+const jiraAttachmentJSON = `"attachment":[{"id":"` + jiraAttachmentID + `","filename":"app.py",` +
+	`"author":{"accountId":"` + jiraReporterID + `","displayName":"Reporter"},"size":17,"mimeType":"text/x-python"}]`
 
 func jiraCommentsJSON() string {
 	return `{"comments":[` +
@@ -150,7 +154,7 @@ func newJiraFixture(t *testing.T) *jiraFixture {
 		}
 		switch {
 		case r.URL.Path == "/rest/api/3/issue/"+jiraIssueID || r.URL.Path == "/rest/api/3/issue/"+jiraIssueKeyValue:
-			if r.Method != http.MethodGet || r.URL.RawQuery != "fields=summary,description,updated,status,labels,reporter,attachment" {
+			if r.Method != http.MethodGet || r.URL.RawQuery != "fields=summary,description,updated,status,labels,reporter,attachment,project" {
 				t.Fatalf("unexpected issue request: %s %s", r.Method, r.URL.Redacted())
 			}
 			return jiraResponse(200, f.issue), nil
@@ -365,7 +369,7 @@ func TestJiraConfirmDetectsIssueAndConversationChanges(t *testing.T) {
 			f.issue = strings.Replace(f.issue, `"key":"indeterminate"`, `"key":"done"`, 1)
 		}},
 		{"attachment removed", func(f *jiraFixture) {
-			f.issue = strings.Replace(f.issue, `,"attachment":[{"id":"`+jiraAttachmentID+`","filename":"app.py","size":17,"mimeType":"text/x-python"}]`, "", 1)
+			f.issue = strings.Replace(f.issue, ","+jiraAttachmentJSON, "", 1)
 		}},
 		{"comment edit", func(f *jiraFixture) {
 			f.comments = strings.Replace(f.comments, "The smallest reproduction.", "The smallest known reproduction.", 1)
@@ -396,6 +400,29 @@ func TestJiraAttachmentSelectionSkipsUnsupportedFiles(t *testing.T) {
 	if len(files) != 1 || files[0].Name != "app.py" ||
 		files[0].URL != jiraTestOrigin+"/rest/api/3/attachment/content/"+jiraAttachmentID {
 		t.Fatalf("unexpected attachment selection: %+v", files)
+	}
+}
+
+func TestJiraAttachmentEvidenceRequiresTheReporterAsUploader(t *testing.T) {
+	uploader := `"author":{"accountId":"` + jiraReporterID + `","displayName":"Reporter"},"size"`
+	for _, tc := range []struct {
+		name, uploader string
+		files          int
+	}{
+		{"reporter", uploader, 1},
+		{"another participant", strings.Replace(uploader, jiraReporterID, jiraAgentID, 1), 0},
+		{"anonymized uploader", `"author":null,"size"`, 0},
+		{"missing uploader", `"size"`, 0},
+		{"invalid uploader", strings.Replace(uploader, jiraReporterID, "bad account!", 1), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newJiraFixture(t)
+			f.issue = strings.Replace(f.issue, uploader, tc.uploader, 1)
+			s, err := f.source.read(t.Context(), 10042)
+			if err != nil || len(s.Comments[0].Files) != tc.files {
+				t.Fatalf("description files: %+v, %v", s.Comments, err)
+			}
+		})
 	}
 }
 
@@ -511,6 +538,28 @@ func TestJiraADFTextCollapsesLayout(t *testing.T) {
 	}
 }
 
+func TestJiraADFTextBoundsNesting(t *testing.T) {
+	nested := func(depth int, text string) string {
+		return `{"type":"doc","content":[` + strings.Repeat(`{"type":"bulletList","content":[`, depth) +
+			`{"type":"text","text":"` + text + `"}` + strings.Repeat(`]}`, depth) + `]}`
+	}
+	if text := jiraADFText([]byte(nested(30, "nested list"))); text != "nested list" {
+		t.Fatalf("ordinary nesting lost its text: %q", text)
+	}
+	started := time.Now()
+	if text := jiraADFText([]byte(nested(2400, strings.Repeat("x", 200<<10)))); text != "" {
+		t.Fatalf("excessive nesting was rendered: %d bytes", len(text))
+	}
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("nested document took %s", elapsed)
+	}
+	// Unexpected value shapes do not hide the rest of the document.
+	mixed := `{"content":[{"type":"paragraph","content":"odd"},{"type":"paragraph","content":[{"type":"text","text":"kept"}]}]}`
+	if text := jiraADFText([]byte(mixed)); text != "\nkept" {
+		t.Fatalf("malformed sibling hid text: %q", text)
+	}
+}
+
 func mustJiraTicket(t *testing.T, f *jiraFixture) ticket {
 	t.Helper()
 	s, err := f.source.snapshot(t.Context(), 10042)
@@ -614,6 +663,59 @@ func TestJiraPostCommentIsGated(t *testing.T) {
 			tc.change(f, &ticket)
 			if _, err := f.source.postComment(t.Context(), ticket, message, true); err == nil {
 				t.Fatal("Jira comment write was not gated")
+			}
+		})
+	}
+}
+
+func TestJiraPostCommentVerifiesReceiptVisibility(t *testing.T) {
+	const body = "Please add the missing Python version."
+	for _, tc := range []struct {
+		name       string
+		project    string
+		public     bool
+		visibility string
+		ok         bool
+	}{
+		{"public clarification", "service_desk", true, `,"jsdPublic":true`, true},
+		{"internal note", "service_desk", false, `,"jsdPublic":false`, true},
+		{"internal note stored as public", "service_desk", false, `,"jsdPublic":true`, false},
+		{"internal note stored as public in an unknown project", "", false, `,"jsdPublic":true`, false},
+		{"internal note without a customer portal", "software", false, `,"jsdPublic":true`, true},
+		{"clarification stored as internal", "service_desk", true, `,"jsdPublic":false`, false},
+		{"clarification restricted to a role", "software", true, `,"jsdPublic":true,"visibility":{"type":"role","value":"Administrators"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newJiraFixture(t)
+			f.source.writable = true
+			f.issue = strings.Replace(f.issue, `"fields":{`, `"fields":{"project":{"projectTypeKey":"`+tc.project+`"},`, 1)
+			f.post = strings.TrimSuffix(jiraReceiptJSON("10050", body), "}") + tc.visibility + "}"
+			_, err := f.source.postComment(t.Context(), mustJiraTicket(t, f), body, tc.public)
+			if (err == nil) != tc.ok || notSent(err) {
+				t.Fatalf("receipt visibility outcome: %v", err)
+			}
+		})
+	}
+}
+
+func TestJiraReceiptMatchesTheMessageAsEncoded(t *testing.T) {
+	for _, tc := range []struct {
+		name, message, stored string
+		ok                    bool
+	}{
+		{"trailing newlines", "Reviewed note.\n\n", "Reviewed note.", true},
+		{"Windows line breaks", "line one\r\nline two\r\n", "line one\nline two", true},
+		{"indentation", "  indented\n\ttabbed", "  indented\n\ttabbed", true},
+		{"missing last line", "line one\nline two", "line one", false},
+		{"lost line break", "line one\nline two", "line oneline two", false},
+		{"lost indentation", "  indented", "indented", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newJiraFixture(t)
+			f.source.writable = true
+			f.post = jiraReceiptJSON("10050", tc.stored)
+			if _, err := f.source.postComment(t.Context(), mustJiraTicket(t, f), tc.message, true); (err == nil) != tc.ok {
+				t.Fatalf("receipt match: %v", err)
 			}
 		})
 	}

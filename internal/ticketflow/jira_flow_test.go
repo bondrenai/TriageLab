@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -427,5 +428,45 @@ func TestJiraReplyNumberedLikeTheIssueStillPermitsFollowUp(t *testing.T) {
 	c, err := flow.Refresh(t.Context(), 10042)
 	if err != nil || len(c.Facts) != 1 || len(c.Questions) != 2 || c.Questions[1].Status != "sent" || s.posted != 2 {
 		t.Fatalf("issue-numbered reply was mistaken for the description: %+v posts=%d err=%v", c.Questions, s.posted, err)
+	}
+}
+
+func TestJiraNoteCanBeRetriedAfterAFailedFreshnessRead(t *testing.T) {
+	f := newJiraFixture(t)
+	f.source.writable = true
+	flow := openJiraFlow(t, f.source, filepath.Join(t.TempDir(), "cases"), jiraWriteConfig())
+	id, saved := completedJiraReport(t, flow)
+	preview := flow.NotePreview(id, saved)
+	if preview == nil || !preview.CanPost {
+		t.Fatalf("missing note preview: %+v", preview)
+	}
+	reads, posts := 0, 0
+	provider := f.source.client.Transport
+	f.source.client.Transport = jiraTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodPost {
+			posts++
+			var sent struct {
+				Body json.RawMessage `json:"body"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+				t.Fatal(err)
+			}
+			return jiraResponse(201, `{"id":"10050","self":"`+jiraTestOrigin+`/rest/api/3/issue/`+jiraIssueID+`/comment/10050",`+
+				`"body":`+string(sent.Body)+`,"jsdPublic":false}`), nil
+		}
+		// The first two reads precede the reservation. The third is the
+		// connector's own check immediately before sending.
+		if reads++; reads == 3 {
+			return jiraResponse(503, ""), nil
+		}
+		return provider.RoundTrip(r)
+	})
+	edited := preview.Body + "\nReviewed by an operator.\n"
+	if _, err := flow.PostNote(t.Context(), id, saved, preview.Plan, edited); err == nil || posts != 0 || flow.Cases()[0].Note != nil {
+		t.Fatalf("failed freshness read kept a reservation: %+v, posts=%d, %v", flow.Cases()[0].Note, posts, err)
+	}
+	note, err := flow.PostNote(t.Context(), id, saved, preview.Plan, edited)
+	if err != nil || note.Status != "posted" || note.CommentID != 10050 || note.Body != edited || posts != 1 {
+		t.Fatalf("retried note: %+v, posts=%d, %v", note, posts, err)
 	}
 }

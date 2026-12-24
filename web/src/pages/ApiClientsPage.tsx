@@ -3,6 +3,7 @@ import { Check, Copy, KeyRound, Plus, X } from "lucide-react";
 import {
   useClients, useCreateClient, useRemoveClient, useRotateClientSecret, useSession, useUpdateClient,
 } from "../hooks/use-auth";
+import { retainedData } from "../lib/api-client";
 import { roleAtLeast, type APIClient, type Scope } from "../lib/auth";
 import { Button, ErrorPlate, Loading, Panel, PageTitle, Stamp } from "../components/ui";
 
@@ -54,7 +55,7 @@ function SecretReveal({ id, secret, onDone }: { id: string; secret: string; onDo
 function ClientRow({ client, onReveal }: { client: APIClient; onReveal: (id: string, secret: string) => void }) {
   const update = useUpdateClient();
   const remove = useRemoveClient();
-  const rotate = useRotateClientSecret();
+  const rotate = useRotateClientSecret(issued => onReveal(issued.client_id, issued.client_secret));
   const [confirmRemove, setConfirmRemove] = useState(false);
   const busy = update.isPending || remove.isPending || rotate.isPending;
   const error = update.error ?? remove.error ?? rotate.error;
@@ -75,7 +76,7 @@ function ClientRow({ client, onReveal }: { client: APIClient; onReveal: (id: str
     <td className="account-actions">
       <div className="button-row">
         <Button type="button" disabled={busy}
-          onClick={() => rotate.mutate(client.id, { onSuccess: result => onReveal(result.client_id, result.client_secret) })}>
+          onClick={() => rotate.mutate(client.id)}>
           Rotate secret
         </Button>
         <Button type="button" disabled={busy}
@@ -109,16 +110,20 @@ export function ApiClientsPage() {
       <Panel title="API clients"><div className="panel-body"><p>Ask an administrator to create or change API clients.</p></div></Panel>
     </>;
   }
-  if (clients.isError) return <ErrorPlate title="API clients could not load" error={clients.error} action={<Button onClick={() => void clients.refetch()}>Try again</Button>} />;
+  const secret = reveal && <SecretReveal id={reveal.id} secret={reveal.secret} onDone={() => setReveal(null)} />;
+  const loaded = retainedData(clients.data, clients.error);
+  const failure = clients.isError && <ErrorPlate title={loaded ? "API clients could not refresh" : "API clients could not load"} error={clients.error} action={<Button onClick={() => void clients.refetch()}>Try again</Button>} />;
+  if (failure && !loaded) return <div className="section-stack">{secret}{failure}</div>;
   if (clients.isLoading) return <Loading label="Loading API clients…" />;
 
-  const listing = clients.data?.clients ?? [];
+  const listing = loaded?.clients ?? [];
   const tokenURL = `${window.location.origin}/oauth/token`;
   return <>
     <PageTitle title="API clients"
       description="OAuth clients let your own applications launch investigations and read results over the API, with a secret instead of a browser session." />
     <div className="section-stack">
-      {reveal && <SecretReveal id={reveal.id} secret={reveal.secret} onDone={() => setReveal(null)} />}
+      {secret}
+      {failure}
       <Panel title="Add an API client">
         <div className="panel-body">
           <form className="account-create" onSubmit={event => {

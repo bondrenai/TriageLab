@@ -19,6 +19,12 @@ const (
 	passwordKeyBytes   = 32
 )
 
+// unusablePasswordHash stands in for an account that cannot sign in, so that
+// refusing it costs the same derivation as a wrong password.
+var unusablePasswordHash = fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", passwordIterations,
+	base64.RawStdEncoding.EncodeToString(make([]byte, passwordSaltBytes)),
+	base64.RawStdEncoding.EncodeToString(make([]byte, passwordKeyBytes)))
+
 // HashPassword derives an encoded PBKDF2 hash for a new account password.
 func HashPassword(password string) (string, error) {
 	salt := make([]byte, passwordSaltBytes)

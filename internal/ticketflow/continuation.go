@@ -69,7 +69,7 @@ func (f *Flow) ApproveContinuation(a ContinuationApproval, launch func(reserve f
 	config := a.Config
 	// Credential lookup and the manual-agent menu may change between attempts;
 	// neither changes the retained investigation's identity or tool allowance.
-	config.TokenEnv, config.ManualAgents = "", nil
+	config.TokenEnv, config.TokenFile, config.ManualAgents = "", "", nil
 	fingerprint := digest(struct {
 		RunID, OriginalPlan string
 		Round               int

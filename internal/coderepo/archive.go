@@ -99,10 +99,6 @@ func extract(ctx context.Context, body io.Reader, plan *repositoryPlan, token st
 		if err != nil {
 			return errors.New("GitHub tar archive is invalid or exceeds its limits")
 		}
-		budget.entries++
-		if budget.entries > maxEntries {
-			return errors.New("GitHub archives exceed the entry limit")
-		}
 		if h.Typeflag == tar.TypeXGlobalHeader { // git archive can add a global PAX commit comment.
 			continue
 		}
@@ -115,7 +111,15 @@ func extract(ctx context.Context, body io.Reader, plan *repositoryPlan, token st
 			return errors.New("GitHub archive contains an unsafe path or inconsistent root")
 		}
 		root = top
-		if !nested || h.Typeflag == tar.TypeDir {
+		if !nested {
+			continue
+		}
+		// The listing has neither the root nor the global header.
+		budget.entries++
+		if budget.entries > maxEntries {
+			return errors.New("GitHub archives exceed the entry limit")
+		}
+		if h.Typeflag == tar.TypeDir {
 			continue
 		}
 		if seen[relative] {
