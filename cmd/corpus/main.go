@@ -98,6 +98,10 @@ func execute(ctx context.Context, manifestPath, cases, pin string, pinArgs []str
 		}
 		return 0
 	}
+	if len(pinArgs) != 0 {
+		fmt.Fprintln(errout, "Unexpected positional arguments; name cases with -cases NAME,NAME")
+		return 2
+	}
 	loaded, err := corpus.Load(manifestPath)
 	if err != nil {
 		fmt.Fprintln(errout, err)
@@ -255,11 +259,17 @@ func printPin(ctx context.Context, read sourceReader, repository string, args []
 // upstream project. Only the named commit is fetched, one level deep.
 type gitReader struct{ cache string }
 
+// directory is the cached bare repository of one OWNER/REPO. The owner is its
+// own level, so foo-bar/baz and foo/bar-baz stay apart.
+func (g gitReader) directory(repository string) string {
+	return filepath.Join(g.cache, filepath.FromSlash(repository)+".git")
+}
+
 // ensure returns the cache directory once it holds the commit.
 func (g gitReader) ensure(ctx context.Context, repository, commit string) (string, error) {
-	dir := filepath.Join(g.cache, strings.ReplaceAll(repository, "/", "-")+".git")
+	dir := g.directory(repository)
 	if _, err := os.Stat(filepath.Join(dir, "HEAD")); errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(g.cache, 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 			return "", err
 		}
 		if _, err := g.git(ctx, dir, 30*time.Second, "init", "--bare", "--quiet", dir); err != nil {
