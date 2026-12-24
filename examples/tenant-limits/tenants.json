@@ -1,0 +1,7 @@
+[
+  {"name": "acme", "plan": "standard"},
+  {"name": "globex-corp", "plan": "scale", "overrides": {"requests_per_minute": 500, "burst": 80}},
+  {"name": "initech", "plan": "standard"},
+  {"name": "umbrella", "plan": "scale", "overrides": {"requests_per_minute": 500, "concurrency": 16}},
+  {"name": "stark-industries", "plan": "standard"}
+]

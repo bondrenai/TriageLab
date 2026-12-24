@@ -1,0 +1,9 @@
+{
+  "valid_from": "2026-03-11T00:00:00Z",
+  "fx_usd_to": {"USD": "1", "EUR": "0.92", "GBP": "0.79", "SEK": "10.45"},
+  "products": {
+    "SKU-42": {"name": "Connector licence", "base_usd": "10.49"},
+    "SKU-7": {"name": "Sticker roll", "base_usd": "4.00"},
+    "SKU-318": {"name": "Label printer", "base_usd": "289.00"}
+  }
+}

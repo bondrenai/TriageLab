@@ -5,8 +5,8 @@ and reproducible. Read [the architecture](docs/architecture.md),
 [the upstream compatibility notes](docs/upstream.md), and
 [the security model](SECURITY.md) before changing agent or sandbox behavior.
 
-Use the pinned Go 1.27.5 toolchain. The fixture and repository search unit tests
-also require Python 3. In a checkout:
+Use the pinned Go 1.27.5 toolchain. The fixture, corpus, and repository search unit
+tests also require Python 3 (3.11 or newer for the corpus reference commands). In a checkout:
 
 ```sh
 make fmt
@@ -14,7 +14,9 @@ make check
 ```
 
 Keep `go.mod` and `go.sum` updated when changing dependencies. `make check` mirrors
-CI with formatting, tests, and vetting. Use the local-development guide
+CI with formatting, tests, and vetting. The evaluation cases under `examples/` are
+part of what is checked: read [the corpus guide](docs/corpus.md) before adding
+or changing one. Use the local-development guide
 to configure a dedicated kagent/Substrate test environment. It can run on a remote
 Linux VM; no Docker socket is exposed to the investigator or reproduction sandbox.
 Never use a production cluster for the example or integration tests.

@@ -79,10 +79,22 @@
       test passed beyond the original expiry. Both passed again on kagent 1.0.0
       with the rebased fork. See [verification](docs/verification.md) and
       [lifecycle design](docs/durable-investigations.md).
-- [ ] Run the evaluation corpus in `examples/` live and calibrate
-      `examples/corpus.json`. Five of its six cases, including the
-      prompt-injection bait, have never met a model; their expectations are
-      design intent until a scorecard exists.
+- [x] Expand the evaluation corpus and back every expectation with a
+      reference command: 35 authored cases and 20 real upstream issues at two
+      commits each (40 cases). `make check` runs the authored oracle, and
+      `make test-corpus-oracle-image` runs all 75 cases in the pinned sandbox
+      image. The live harness refuses an upstream case that is not checked
+      out. See [docs/corpus.md](docs/corpus.md) and
+      [verification](docs/verification.md#evaluation-corpus-december-19-2026).
+- [ ] Run the expanded corpus live and calibrate it. 74 of the 75 cases,
+      including all three prompt-injection baits and every upstream pair,
+      have never met a model: the oracle shows the expectations are real, not
+      that an investigator can meet them. Start with the authored track, then
+      compare models on the buggy/fixed pairs, and tune the localization
+      terms and correction matchers from the first scorecards.
+- [ ] Grow the upstream track along the procedure in docs/corpus.md: more
+      projects, older reports that need a release tag as the evaluation point,
+      and a second fixed point per issue where later releases regressed.
 - [ ] Review held drafts and blocked notes from the first pilots and tune the
       input and output sanitizers: deny-list matching thresholds, per-source
       internal terms, and provenance of applied redactions, before widening

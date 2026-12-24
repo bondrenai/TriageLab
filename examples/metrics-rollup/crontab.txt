@@ -1,0 +1,3 @@
+# /etc/cron.d/metrics-rollup (from the reporting host)
+SHELL=/bin/sh
+15 2 * * 1 report cd /opt/rollup && python3 rollup.py --debug >> /var/log/rollup.log 2>&1

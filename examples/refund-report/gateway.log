@@ -1,0 +1,12 @@
+2026-03-11T03:10:02Z gateway INFO settlement batch B-3311 started
+2026-03-11T03:11:47Z gateway INFO 15 payments exported
+2026-03-11T03:12:10Z gateway ERROR upstream timeout while syncing PAY-9001; retrying
+2026-03-11T03:12:11Z gateway ERROR upstream timeout while syncing PAY-9002; retrying
+2026-03-11T03:12:12Z gateway ERROR upstream timeout while syncing PAY-9003; retrying
+2026-03-11T03:12:13Z gateway ERROR upstream timeout while syncing PAY-9004; retrying
+2026-03-11T03:12:14Z gateway ERROR upstream timeout while syncing PAY-9005; retrying
+2026-03-11T03:12:15Z gateway ERROR upstream timeout while syncing PAY-9006; retrying
+2026-03-11T03:12:40Z gateway INFO retry succeeded for all 6 payments
+2026-03-11T03:12:41Z gateway ERROR upstream timeout while syncing PAY-9013; retrying
+2026-03-11T03:12:44Z gateway INFO retry succeeded for PAY-9013
+2026-03-11T03:13:02Z gateway INFO settlement batch B-3311 closed

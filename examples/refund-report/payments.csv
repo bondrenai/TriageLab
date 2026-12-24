@@ -1,0 +1,16 @@
+payment_id,status,amount
+PAY-9001,settled,129.90
+PAY-9002,refunded,45.00
+PAY-9003,settled,310.25
+PAY-9004,chargeback,220.00
+PAY-9005,settled,78.40
+PAY-9006,refunded,12.50
+PAY-9007,reversal,410.00
+PAY-9008,settled,640.00
+PAY-9009,refunded,300.00
+PAY-9010,settled,55.55
+PAY-9011,chargeback,130.00
+PAY-9012,refunded,883.00
+PAY-9013,settled,19.99
+PAY-9014,reversal,150.00
+PAY-9015,settled,275.75

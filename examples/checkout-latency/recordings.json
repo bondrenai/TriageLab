@@ -1,0 +1,10 @@
+{
+  "note": "Recorded during release testing; response times were normal.",
+  "carts": ["c-81001", "c-81002", "c-81003", "c-81004"],
+  "responses": [
+    {"status": 200, "body": {"order": {"id": "o-50001", "total": "49.90"}}},
+    {"status": 200, "body": {"order": {"id": "o-50002", "total": "12.00"}}},
+    {"status": 200, "body": {"order": {"id": "o-50003", "total": "305.45"}}},
+    {"status": 200, "body": {"order": {"id": "o-50004", "total": "7.25"}}}
+  ]
+}

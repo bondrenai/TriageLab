@@ -1,0 +1,7 @@
+{
+  "queue": "partner-hooks",
+  "max_retries": 6,
+  "initial_delay_s": 30,
+  "multiplier": 4,
+  "max_delay_s": 300
+}

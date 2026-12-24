@@ -1,0 +1,4 @@
+# /etc/cron.d/tagreport (from the report host)
+SHELL=/bin/sh
+PYTHONHASHSEED=0
+0 6 * * * report cd /opt/tagreport && python3 tags.py >> /var/log/tagreport.log 2>&1
