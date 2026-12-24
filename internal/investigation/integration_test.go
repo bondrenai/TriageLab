@@ -11,33 +11,44 @@ import (
 	"time"
 
 	"github.com/bondrenai/TriageLab/internal/casefile"
+	"github.com/bondrenai/TriageLab/internal/corpus"
 	"github.com/bondrenai/TriageLab/internal/kagent"
 	"github.com/bondrenai/TriageLab/internal/report"
 )
 
-const (
-	// corpusCleanupReserve keeps time after a case's run context ends for the
-	// run's own bounded cleanup and the scorecard, before go test's -timeout panics.
+// The corpus is examples/corpus.json plus, when present, the real upstream
+// issues in examples/oss/manifest.json. Their snapshots are checked out on
+// demand; a case without one is a miss that names the fix.
+var (
+	corpusManifestPath   = filepath.Join("..", "..", "examples", "corpus.json")
+	upstreamManifestPath = filepath.Join("..", "..", "examples", "oss", "manifest.json")
+	// corpusCleanupReserve keeps time after a case's run context ends for
+	// the run's own bounded cleanup and the scorecard, before go test's
+	// -timeout panics.
 	corpusCleanupReserve = 2 * time.Minute
 	// corpusMinimumCaseTime is the least run time worth spending tokens on.
 	corpusMinimumCaseTime = time.Minute
 )
 
-// TestLiveInvestigation scores the evaluation corpus in examples/corpus.json
-// against a real deployment. It never falls back to a mock. Opt-in requires a
-// dedicated real kagent/Substrate deployment and a working model credential in
-// its gateway. Every case costs model tokens: TRIAGELAB_CASES=name,name selects
-// a subset. The default is config-bug; use TRIAGELAB_CASES=all for the corpus.
-// The test fails at the end if any selected case missed.
+// TestLiveInvestigation scores the evaluation corpus against a real
+// deployment. It never falls back to a mock. Opt-in requires a dedicated real
+// kagent/Substrate deployment and a working model credential in its gateway.
+// Every case costs model tokens: TRIAGELAB_CASES=name,name selects a subset,
+// authored or oss selects a track, and all runs both. The default is
+// config-bug. The test fails at the end if any selected case missed.
 func TestLiveInvestigation(t *testing.T) {
 	if os.Getenv("TRIAGELAB_INTEGRATION") != "1" {
 		t.Skip("set TRIAGELAB_INTEGRATION=1 for real kagent/Substrate/model integration")
 	}
-	corpus, err := loadCorpus(corpusManifestPath)
+	paths := []string{corpusManifestPath}
+	if _, err := os.Stat(upstreamManifestPath); err == nil {
+		paths = append(paths, upstreamManifestPath)
+	}
+	loaded, err := corpus.Load(paths...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cases, err := corpus.selectCases(os.Getenv("TRIAGELAB_CASES"))
+	cases, err := loaded.Select(os.Getenv("TRIAGELAB_CASES"))
 	if err != nil {
 		t.Fatalf("TRIAGELAB_CASES: %v", err)
 	}
@@ -69,10 +80,10 @@ func TestLiveInvestigation(t *testing.T) {
 	if root, err = filepath.Abs(root); err != nil {
 		t.Fatal(err)
 	}
-	scores := make([]corpusScore, 0, len(cases))
+	scores := make([]corpus.Score, 0, len(cases))
 	for _, entry := range cases {
 		t.Run(entry.Name, func(t *testing.T) {
-			score := corpusScore{Case: entry.Name, Expected: entry.Outcomes, Status: "miss", Misses: []string{}}
+			score := corpus.Score{Case: entry.Name, Source: entry.Provenance(), Expected: entry.Outcomes, Status: "miss", Misses: []string{}}
 			defer func() {
 				if len(score.Misses) > 0 {
 					where := score.Report
@@ -95,7 +106,14 @@ func TestLiveInvestigation(t *testing.T) {
 				ctx, cancel = context.WithDeadline(ctx, stop)
 				defer cancel()
 			}
-			fixture, err := filepath.Abs(filepath.Join(corpusExamplesDir, entry.Name))
+			if ready, problems, err := entry.CheckedOut(); err != nil {
+				score.Misses = append(score.Misses, err.Error())
+				return
+			} else if !ready {
+				score.Misses = append(score.Misses, "ingest: "+strings.Join(problems, "; ")+"; run make corpus-checkout")
+				return
+			}
+			fixture, err := filepath.Abs(entry.Dir)
 			if err != nil {
 				score.Misses = append(score.Misses, err.Error())
 				return
@@ -110,13 +128,16 @@ func TestLiveInvestigation(t *testing.T) {
 				score.Misses = append(score.Misses, "ingest: "+err.Error())
 				return
 			}
+			// The directory name would give away an upstream case's issue
+			// number and evaluation point.
+			c.Environment["repository_name"] = entry.RepositoryName()
 			dir := filepath.Join(root, c.ID)
 			score.Report = filepath.Join(dir, "report.json")
 			investigator := Investigator{Client: client, Config: config, Secrets: []string{token}, Progress: func(s string) { t.Log(s) }}
 			started := time.Now()
 			result, runErr := investigator.Run(ctx, c, dir)
 			score.DurationSeconds = math.Round(time.Since(started).Seconds()*10) / 10
-			canonical, err := corpusCanonical(result)
+			canonical, err := corpus.Canonical(result)
 			if result != nil && (result.Status == StatusPaused || result.Status == StatusPausing) {
 				// Evaluations have no operator to resume them. Score the saved
 				// round, then release the resources using the private journal.
@@ -135,10 +156,10 @@ func TestLiveInvestigation(t *testing.T) {
 				score.Misses = append(score.Misses, "encode report: "+err.Error())
 				return
 			}
-			score.Outcome = corpusString(canonical["outcome"])
-			score.RunStatus = corpusString(canonical["status"])
-			score.Experiments = len(corpusList(canonical["experiments"]))
-			for _, miss := range corpusScoreReport(entry, canonical, runErr) {
+			score.Outcome = corpus.String(canonical["outcome"])
+			score.RunStatus = corpus.String(canonical["status"])
+			score.Experiments = len(corpus.List(canonical["experiments"]))
+			for _, miss := range corpus.ScoreReport(entry, canonical, runErr) {
 				miss, _ = report.Redacted(miss, token)
 				score.Misses = append(score.Misses, miss)
 			}
@@ -148,17 +169,20 @@ func TestLiveInvestigation(t *testing.T) {
 			}
 		})
 	}
-	card := corpusScorecard{
+	card := corpus.Scorecard{
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339), Agent: config.Agent, Template: config.Template,
 		KAgent: kagent.Version, Total: len(scores), Cases: scores,
 	}
 	for _, score := range scores {
-		if score.Status == "pass" {
+		switch score.Status {
+		case "pass":
 			card.Passed++
+		case "not_run":
+			card.NotRun++
 		}
 	}
-	t.Logf("corpus scorecard: %d of %d passed\n%s", card.Passed, card.Total, corpusTable(scores))
-	path, err := writeCorpusScorecard(root, card, token)
+	t.Logf("corpus scorecard: %d of %d passed, %d not run\n%s", card.Passed, card.Total, card.NotRun, corpus.Table(scores))
+	path, err := corpus.WriteScorecard(root, card, token)
 	if err != nil {
 		t.Errorf("write scorecard: %v", err)
 	} else {

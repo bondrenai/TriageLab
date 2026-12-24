@@ -1,0 +1,7 @@
+{
+  "name": "orders-nightly",
+  "sources": [
+    {"name": "orders", "path": "export/orders.csv", "table": "orders"},
+    {"name": "inventory", "path": "export/inventory.csv", "table": "inventory"}
+  ]
+}

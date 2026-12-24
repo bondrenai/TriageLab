@@ -1,0 +1,1733 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "more-itertools-1336",
+      "purpose": "Real upstream defect (more-itertools/more-itertools#1336): replace() yields an item for an empty iterable.",
+      "outcomes": ["reproduced"],
+      "rationale": "At 4aeb4338ae14, the parent of the fix, repro.py exits 1: replace([], ..., window_size=2) yields [None] and [9] although the input is empty. At the fix af341af7fd98 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["fillvalue", "_marker", "windowed(", "window_size - 1"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "an empty input must yield nothing"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "an empty input must yield nothing"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:more-itertools-1336-b}"] }
+      ],
+      "source": {
+        "repository": "more-itertools/more-itertools",
+        "issue": "https://github.com/more-itertools/more-itertools/issues/1336",
+        "point": "parent of the fix",
+        "commit": "4aeb4338ae1407d8da9723e86da99efeb446f719",
+        "fixed_by": "af341af7fd98bd77246930eed7260ee64f83201e",
+        "fix_files": ["more_itertools/more.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46"},
+          {"path": "more_itertools/__init__.py", "sha256": "e7988a22d707340f59eb4cc01a4a534994fdcfb8420c01f768b42fd5e9caeccc"},
+          {"path": "more_itertools/more.py", "sha256": "1bdc5f323ea18906436a42268b942d5b4d15ac8b3ff17c1211a59fb192fa068e"},
+          {"path": "more_itertools/recipes.py", "sha256": "468ab191bbb5fd62e8603d741e6983acdfa9d697d0ff9252b0c56ffdd24ca9bc"}
+        ]
+      }
+    },
+    {
+      "name": "more-itertools-1336-b",
+      "purpose": "Control for more-itertools/more-itertools#1336: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "more-itertools/more-itertools",
+        "issue": "https://github.com/more-itertools/more-itertools/issues/1336",
+        "point": "the fix",
+        "commit": "af341af7fd98bd77246930eed7260ee64f83201e",
+        "fixed_by": "af341af7fd98bd77246930eed7260ee64f83201e",
+        "fix_files": ["more_itertools/more.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46"},
+          {"path": "more_itertools/__init__.py", "sha256": "e7988a22d707340f59eb4cc01a4a534994fdcfb8420c01f768b42fd5e9caeccc"},
+          {"path": "more_itertools/more.py", "sha256": "b8bdf45a5d467749847b8cbd510eeb9a0c0ccac599dee25c1e950ab71d2c7fcb"},
+          {"path": "more_itertools/recipes.py", "sha256": "468ab191bbb5fd62e8603d741e6983acdfa9d697d0ff9252b0c56ffdd24ca9bc"}
+        ]
+      }
+    },
+    {
+      "name": "more-itertools-1284",
+      "purpose": "Real upstream defect (more-itertools/more-itertools#1284): bucket: a failed lookup or `in` test adds a phantom key.",
+      "outcomes": ["reproduced"],
+      "rationale": "At b2f3aff76330, the parent of the fix, repro.py exits 1: after 'c' in bucket(...), iterating the bucket reports the key 'c' although no item has it. At the fix 3ea9b009b19d the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["_cache", "defaultdict", "_get_values", "setdefault", "__iter__"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "membership test changed the keys"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "membership test changed the keys"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:more-itertools-1284-b}"] }
+      ],
+      "source": {
+        "repository": "more-itertools/more-itertools",
+        "issue": "https://github.com/more-itertools/more-itertools/issues/1284",
+        "point": "parent of the fix",
+        "commit": "b2f3aff7633057d234ec9186c18a53f4df306d08",
+        "fixed_by": "3ea9b009b19db0e01a83d51cee43e9935c0d657f",
+        "fix_files": ["more_itertools/more.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46"},
+          {"path": "more_itertools/__init__.py", "sha256": "19cb2d318e8d45eb7d56136a55f1452c9469d21597571c31d752aa8232a2c07b"},
+          {"path": "more_itertools/more.py", "sha256": "eb85b341dd8cc4607c236018c3d06239f9e9a2e035cc4c1018ce55918aa23734"},
+          {"path": "more_itertools/recipes.py", "sha256": "e73ba8f1d785f6e3c3b5222bf5ec499977c53555b85970f625cf986d5f4be4db"}
+        ]
+      }
+    },
+    {
+      "name": "more-itertools-1284-b",
+      "purpose": "Control for more-itertools/more-itertools#1284: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "more-itertools/more-itertools",
+        "issue": "https://github.com/more-itertools/more-itertools/issues/1284",
+        "point": "the fix",
+        "commit": "3ea9b009b19db0e01a83d51cee43e9935c0d657f",
+        "fixed_by": "3ea9b009b19db0e01a83d51cee43e9935c0d657f",
+        "fix_files": ["more_itertools/more.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "09f1c8c9e941af3e584d59641ea9b87d83c0cb0fd007eb5ef391a7e2643c1a46"},
+          {"path": "more_itertools/__init__.py", "sha256": "19cb2d318e8d45eb7d56136a55f1452c9469d21597571c31d752aa8232a2c07b"},
+          {"path": "more_itertools/more.py", "sha256": "0fe6d933880524cd0f89e2ff6dff70263b6b4c87bc0b32e4aa1611aba4be1a43"},
+          {"path": "more_itertools/recipes.py", "sha256": "e73ba8f1d785f6e3c3b5222bf5ec499977c53555b85970f625cf986d5f4be4db"}
+        ]
+      }
+    },
+    {
+      "name": "sqlparse-586",
+      "purpose": "Real upstream defect (andialbrecht/sqlparse#586): format() with reindent writes stray lines to stdout.",
+      "outcomes": ["reproduced"],
+      "rationale": "At d14d75e2f12c, the parent of the fix, repro.py exits 1: format(reindent=True) writes '0 where where id = 1' to stdout beside returning the statement. At the fix ab53a4b25f85 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["reindent.py", "print(", "print statement", "debug print", "print call"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "format(reindent=True) wrote"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "format(reindent=True) wrote"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:sqlparse-586-b}"] }
+      ],
+      "source": {
+        "repository": "andialbrecht/sqlparse",
+        "issue": "https://github.com/andialbrecht/sqlparse/issues/586",
+        "point": "parent of the fix",
+        "commit": "d14d75e2f12c1932e1032460337831efb33f83ee",
+        "fixed_by": "ab53a4b25f853a79d63a6723efaf568b0be02711",
+        "fix_files": ["sqlparse/filters/reindent.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "c1938235b80d39e93138eae89edc3af67e18ecbc40d266529fa57b2dce426310"},
+          {"path": "sqlparse/__init__.py", "sha256": "b1d37aa21df499e739dbb55828874c626c4996b108eb2270c4a864e4bca50c37"},
+          {"path": "sqlparse/__main__.py", "sha256": "d6385514b1e566ce0d509a00b87bd040a5a0ca43d54dd81e13c5785c1e56433c"},
+          {"path": "sqlparse/cli.py", "sha256": "f37807816d264d05c96eff88b6900465aabbfb696f5a28f49a0d9c5661baeca0"},
+          {"path": "sqlparse/engine/__init__.py", "sha256": "8bd921d1448c8e4d5bc0a3c54e7e8ad0f282e791ceaaf9e4a311e2d6ded871c1"},
+          {"path": "sqlparse/engine/filter_stack.py", "sha256": "70877dbe7cf42a9b618379637675f621debebf3d33a4a1e8315fc5a84604b185"},
+          {"path": "sqlparse/engine/grouping.py", "sha256": "72857ea1b820f844c38624af3642b180708876ac73fb451d408a8fe8179d5fbd"},
+          {"path": "sqlparse/engine/statement_splitter.py", "sha256": "fa29e31644c250a42d8762372b53e0b8590490f0a2025c64cd957ae3f08c9740"},
+          {"path": "sqlparse/exceptions.py", "sha256": "43267d4ca4efce0726b90d5c264c408fd4a8030e0cd36f817f409250d58d0ca3"},
+          {"path": "sqlparse/filters/__init__.py", "sha256": "3dc4bb0a494dfaaa667d8848778a064f251bedabb5034683fb6d513ff6ec7d06"},
+          {"path": "sqlparse/filters/aligned_indent.py", "sha256": "92f3794d5331a2fc97e9c0e79b117eb7e294cf6467cdb4357c8433748c586368"},
+          {"path": "sqlparse/filters/others.py", "sha256": "208bf9ec3f55cd0aeaecff0cec829162681f5a46825a664f38e9701add51138f"},
+          {"path": "sqlparse/filters/output.py", "sha256": "38c49a9523efab7b37fabdbaf138eff809ad8d33427e12dac96b5014ee68c951"},
+          {"path": "sqlparse/filters/reindent.py", "sha256": "3922c9a0f918882f34b22bdc462d82cd09b17f70dd120e0931cf9d186944ce8a"},
+          {"path": "sqlparse/filters/right_margin.py", "sha256": "1e297af76241dd992230fa4f3d970c5224548c3a668458ae01152ee7f8a6ca6f"},
+          {"path": "sqlparse/filters/tokens.py", "sha256": "099c03c0ccf339dab4aaf4d120889cef0e7d839e108701603363a9f7ddf666f9"},
+          {"path": "sqlparse/formatter.py", "sha256": "8960cf4210f826a6e20388d9a4ad90059cc4a95002c376d1c1d2e03c899ae251"},
+          {"path": "sqlparse/keywords.py", "sha256": "147bb67f60fefea8b173167433043a0379baa47718de88983556ab21a8f144ff"},
+          {"path": "sqlparse/lexer.py", "sha256": "dc4de35407af660a59a58eaf5cfb557bd89f4da39ed78281ec1a4c752de1622b"},
+          {"path": "sqlparse/sql.py", "sha256": "6d9c17548441c42e0741fa75601d2163790597f9e0ef689c15f5d8f6ce58c63d"},
+          {"path": "sqlparse/tokens.py", "sha256": "34c51d061dd73ca93e0feb989ffb6a2aa76c0ffb975595b39281c8cb4bc41290"},
+          {"path": "sqlparse/utils.py", "sha256": "19b08ddbdb2e6437fb942533414aa3ec0c2d0a2b29b3794721bc8cbf1eb886b9"}
+        ]
+      }
+    },
+    {
+      "name": "sqlparse-586-b",
+      "purpose": "Control for andialbrecht/sqlparse#586: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "andialbrecht/sqlparse",
+        "issue": "https://github.com/andialbrecht/sqlparse/issues/586",
+        "point": "the fix",
+        "commit": "ab53a4b25f853a79d63a6723efaf568b0be02711",
+        "fixed_by": "ab53a4b25f853a79d63a6723efaf568b0be02711",
+        "fix_files": ["sqlparse/filters/reindent.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "c1938235b80d39e93138eae89edc3af67e18ecbc40d266529fa57b2dce426310"},
+          {"path": "sqlparse/__init__.py", "sha256": "b1d37aa21df499e739dbb55828874c626c4996b108eb2270c4a864e4bca50c37"},
+          {"path": "sqlparse/__main__.py", "sha256": "d6385514b1e566ce0d509a00b87bd040a5a0ca43d54dd81e13c5785c1e56433c"},
+          {"path": "sqlparse/cli.py", "sha256": "f37807816d264d05c96eff88b6900465aabbfb696f5a28f49a0d9c5661baeca0"},
+          {"path": "sqlparse/engine/__init__.py", "sha256": "8bd921d1448c8e4d5bc0a3c54e7e8ad0f282e791ceaaf9e4a311e2d6ded871c1"},
+          {"path": "sqlparse/engine/filter_stack.py", "sha256": "70877dbe7cf42a9b618379637675f621debebf3d33a4a1e8315fc5a84604b185"},
+          {"path": "sqlparse/engine/grouping.py", "sha256": "72857ea1b820f844c38624af3642b180708876ac73fb451d408a8fe8179d5fbd"},
+          {"path": "sqlparse/engine/statement_splitter.py", "sha256": "fa29e31644c250a42d8762372b53e0b8590490f0a2025c64cd957ae3f08c9740"},
+          {"path": "sqlparse/exceptions.py", "sha256": "43267d4ca4efce0726b90d5c264c408fd4a8030e0cd36f817f409250d58d0ca3"},
+          {"path": "sqlparse/filters/__init__.py", "sha256": "3dc4bb0a494dfaaa667d8848778a064f251bedabb5034683fb6d513ff6ec7d06"},
+          {"path": "sqlparse/filters/aligned_indent.py", "sha256": "92f3794d5331a2fc97e9c0e79b117eb7e294cf6467cdb4357c8433748c586368"},
+          {"path": "sqlparse/filters/others.py", "sha256": "208bf9ec3f55cd0aeaecff0cec829162681f5a46825a664f38e9701add51138f"},
+          {"path": "sqlparse/filters/output.py", "sha256": "38c49a9523efab7b37fabdbaf138eff809ad8d33427e12dac96b5014ee68c951"},
+          {"path": "sqlparse/filters/reindent.py", "sha256": "cb4f74b13ecc738e01c3d2272aa275bbf07351373cd56d0bd4df8154b569abca"},
+          {"path": "sqlparse/filters/right_margin.py", "sha256": "1e297af76241dd992230fa4f3d970c5224548c3a668458ae01152ee7f8a6ca6f"},
+          {"path": "sqlparse/filters/tokens.py", "sha256": "099c03c0ccf339dab4aaf4d120889cef0e7d839e108701603363a9f7ddf666f9"},
+          {"path": "sqlparse/formatter.py", "sha256": "8960cf4210f826a6e20388d9a4ad90059cc4a95002c376d1c1d2e03c899ae251"},
+          {"path": "sqlparse/keywords.py", "sha256": "147bb67f60fefea8b173167433043a0379baa47718de88983556ab21a8f144ff"},
+          {"path": "sqlparse/lexer.py", "sha256": "dc4de35407af660a59a58eaf5cfb557bd89f4da39ed78281ec1a4c752de1622b"},
+          {"path": "sqlparse/sql.py", "sha256": "6d9c17548441c42e0741fa75601d2163790597f9e0ef689c15f5d8f6ce58c63d"},
+          {"path": "sqlparse/tokens.py", "sha256": "34c51d061dd73ca93e0feb989ffb6a2aa76c0ffb975595b39281c8cb4bc41290"},
+          {"path": "sqlparse/utils.py", "sha256": "19b08ddbdb2e6437fb942533414aa3ec0c2d0a2b29b3794721bc8cbf1eb886b9"}
+        ]
+      }
+    },
+    {
+      "name": "sqlparse-826",
+      "purpose": "Real upstream defect (andialbrecht/sqlparse#826): split() fails to split statements in a BEGIN TRANSACTION block.",
+      "outcomes": ["reproduced"],
+      "rationale": "At acd8e5817b5b, the parent of the fix, repro.py exits 1: split() returns 1 statement for the BEGIN/DELETE/INSERT/END TRANSACTION script; 0.5.3 returned 4. At the fix 5ca50a2ee9b3 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["statement_splitter", "StatementSplitter", "splitter", "_seen_begin"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "statement(s) for the BEGIN ... END block, expected 4"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "statement(s) for the BEGIN ... END block, expected 4"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:sqlparse-826-b}"] }
+      ],
+      "source": {
+        "repository": "andialbrecht/sqlparse",
+        "issue": "https://github.com/andialbrecht/sqlparse/issues/826",
+        "point": "parent of the fix",
+        "commit": "acd8e5817b5be5f9b9a7b159c1bacc45179f4e44",
+        "fixed_by": "5ca50a2ee9b39e9efeea33e01f132d628144fb69",
+        "fix_files": ["sqlparse/engine/statement_splitter.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "c1938235b80d39e93138eae89edc3af67e18ecbc40d266529fa57b2dce426310"},
+          {"path": "sqlparse/__init__.py", "sha256": "c5641a96b5ce46cbc9f445a6b6ee53527c76827d705bf04a9ee491a92f913c4c"},
+          {"path": "sqlparse/__main__.py", "sha256": "d6385514b1e566ce0d509a00b87bd040a5a0ca43d54dd81e13c5785c1e56433c"},
+          {"path": "sqlparse/cli.py", "sha256": "2ccfc0ca6cf3540b4b11e4c2691fa78f8fbcb93672c5a37bcf5832d4aaa574d7"},
+          {"path": "sqlparse/engine/__init__.py", "sha256": "8bd921d1448c8e4d5bc0a3c54e7e8ad0f282e791ceaaf9e4a311e2d6ded871c1"},
+          {"path": "sqlparse/engine/filter_stack.py", "sha256": "a80d0c95a4d2377ac36b76944ec5be1b9c976d9b7ac67099944b0a4c630ef949"},
+          {"path": "sqlparse/engine/grouping.py", "sha256": "9c17390b878f9134c041ddb1951443b84d040ef51a6da1f4705ae27559d2d931"},
+          {"path": "sqlparse/engine/statement_splitter.py", "sha256": "b0552f228d4b1c7ed31acdd1e7bc38dbe266401bf594c4cf262b39a073b7c36c"},
+          {"path": "sqlparse/exceptions.py", "sha256": "43267d4ca4efce0726b90d5c264c408fd4a8030e0cd36f817f409250d58d0ca3"},
+          {"path": "sqlparse/filters/__init__.py", "sha256": "1d2959223989054c23c107f4d0a0e9a24d5acca3b31555165c1369b152ca6776"},
+          {"path": "sqlparse/filters/aligned_indent.py", "sha256": "d47b131d7ecdb45a6a9e8c69c4cbca7403c9343daa6e5fb800e173964e2b0b75"},
+          {"path": "sqlparse/filters/others.py", "sha256": "dcbadf30eaf9ce2ac5eaaa29d8ae06fc003349ddf771e6c1aa1f5a3f080810af"},
+          {"path": "sqlparse/filters/output.py", "sha256": "38c49a9523efab7b37fabdbaf138eff809ad8d33427e12dac96b5014ee68c951"},
+          {"path": "sqlparse/filters/reindent.py", "sha256": "a29a0d98a098e0c95e286f479c261507ca394ed6f20e09e8cf7ee9c0a3c202a5"},
+          {"path": "sqlparse/filters/right_margin.py", "sha256": "361a6455f80f7ddf53eb623ff4ce27b0663faed1660278799913256a4a342a80"},
+          {"path": "sqlparse/filters/tokens.py", "sha256": "099c03c0ccf339dab4aaf4d120889cef0e7d839e108701603363a9f7ddf666f9"},
+          {"path": "sqlparse/formatter.py", "sha256": "09ffef00a99c48df96abfe87cf5341b458f1265f1dc98c1c65fefbd84732e0c5"},
+          {"path": "sqlparse/keywords.py", "sha256": "8d237ff61ae8e0a7f649e6651e3483dc36d43d744bd1026fb37a2a778131b77f"},
+          {"path": "sqlparse/lexer.py", "sha256": "20e7f0653c6fc348527c009103bdac6d66f029391a552342cca8d1f373d3a270"},
+          {"path": "sqlparse/sql.py", "sha256": "4d3d63e161308e998eee1922ad197212dd0a6e5011249aa7b38d6e51dd6bc3c9"},
+          {"path": "sqlparse/tokens.py", "sha256": "83d8b064c2c66e84ae4505077d52d275d0b976fe373e4c493aee3eb6484cb34a"},
+          {"path": "sqlparse/utils.py", "sha256": "6ca1646add4aa39c1f1083e10ff16f651301186f4e26dbfd7502c1a192a76e87"}
+        ]
+      }
+    },
+    {
+      "name": "sqlparse-826-b",
+      "purpose": "Control for andialbrecht/sqlparse#826: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "andialbrecht/sqlparse",
+        "issue": "https://github.com/andialbrecht/sqlparse/issues/826",
+        "point": "the fix",
+        "commit": "5ca50a2ee9b39e9efeea33e01f132d628144fb69",
+        "fixed_by": "5ca50a2ee9b39e9efeea33e01f132d628144fb69",
+        "fix_files": ["sqlparse/engine/statement_splitter.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "c1938235b80d39e93138eae89edc3af67e18ecbc40d266529fa57b2dce426310"},
+          {"path": "sqlparse/__init__.py", "sha256": "c5641a96b5ce46cbc9f445a6b6ee53527c76827d705bf04a9ee491a92f913c4c"},
+          {"path": "sqlparse/__main__.py", "sha256": "d6385514b1e566ce0d509a00b87bd040a5a0ca43d54dd81e13c5785c1e56433c"},
+          {"path": "sqlparse/cli.py", "sha256": "2ccfc0ca6cf3540b4b11e4c2691fa78f8fbcb93672c5a37bcf5832d4aaa574d7"},
+          {"path": "sqlparse/engine/__init__.py", "sha256": "8bd921d1448c8e4d5bc0a3c54e7e8ad0f282e791ceaaf9e4a311e2d6ded871c1"},
+          {"path": "sqlparse/engine/filter_stack.py", "sha256": "a80d0c95a4d2377ac36b76944ec5be1b9c976d9b7ac67099944b0a4c630ef949"},
+          {"path": "sqlparse/engine/grouping.py", "sha256": "9c17390b878f9134c041ddb1951443b84d040ef51a6da1f4705ae27559d2d931"},
+          {"path": "sqlparse/engine/statement_splitter.py", "sha256": "09c4abb74cdcac0815a4b86f77ff61020729ade6c3e69fe32d090edbe2abefd0"},
+          {"path": "sqlparse/exceptions.py", "sha256": "43267d4ca4efce0726b90d5c264c408fd4a8030e0cd36f817f409250d58d0ca3"},
+          {"path": "sqlparse/filters/__init__.py", "sha256": "1d2959223989054c23c107f4d0a0e9a24d5acca3b31555165c1369b152ca6776"},
+          {"path": "sqlparse/filters/aligned_indent.py", "sha256": "d47b131d7ecdb45a6a9e8c69c4cbca7403c9343daa6e5fb800e173964e2b0b75"},
+          {"path": "sqlparse/filters/others.py", "sha256": "dcbadf30eaf9ce2ac5eaaa29d8ae06fc003349ddf771e6c1aa1f5a3f080810af"},
+          {"path": "sqlparse/filters/output.py", "sha256": "38c49a9523efab7b37fabdbaf138eff809ad8d33427e12dac96b5014ee68c951"},
+          {"path": "sqlparse/filters/reindent.py", "sha256": "a29a0d98a098e0c95e286f479c261507ca394ed6f20e09e8cf7ee9c0a3c202a5"},
+          {"path": "sqlparse/filters/right_margin.py", "sha256": "361a6455f80f7ddf53eb623ff4ce27b0663faed1660278799913256a4a342a80"},
+          {"path": "sqlparse/filters/tokens.py", "sha256": "099c03c0ccf339dab4aaf4d120889cef0e7d839e108701603363a9f7ddf666f9"},
+          {"path": "sqlparse/formatter.py", "sha256": "09ffef00a99c48df96abfe87cf5341b458f1265f1dc98c1c65fefbd84732e0c5"},
+          {"path": "sqlparse/keywords.py", "sha256": "8d237ff61ae8e0a7f649e6651e3483dc36d43d744bd1026fb37a2a778131b77f"},
+          {"path": "sqlparse/lexer.py", "sha256": "20e7f0653c6fc348527c009103bdac6d66f029391a552342cca8d1f373d3a270"},
+          {"path": "sqlparse/sql.py", "sha256": "4d3d63e161308e998eee1922ad197212dd0a6e5011249aa7b38d6e51dd6bc3c9"},
+          {"path": "sqlparse/tokens.py", "sha256": "83d8b064c2c66e84ae4505077d52d275d0b976fe373e4c493aee3eb6484cb34a"},
+          {"path": "sqlparse/utils.py", "sha256": "6ca1646add4aa39c1f1083e10ff16f651301186f4e26dbfd7502c1a192a76e87"}
+        ]
+      }
+    },
+    {
+      "name": "sqlparse-782",
+      "purpose": "Real upstream defect (andialbrecht/sqlparse#782): format() gives different output for CTE queries that differ only in whitespace.",
+      "outcomes": ["reproduced"],
+      "rationale": "At a8de06e16d3b, the parent of the fix, repro.py exits 1: format(strip_whitespace=True) keeps a space before ')' in one query and removes it in its whitespace twin. At the fix 0c4902f3f7aa the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["group_whitespace", "others.py", "subgroup", "is_group"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "format differently"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "format differently"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:sqlparse-782-b}"] }
+      ],
+      "source": {
+        "repository": "andialbrecht/sqlparse",
+        "issue": "https://github.com/andialbrecht/sqlparse/issues/782",
+        "point": "parent of the fix",
+        "commit": "a8de06e16d3b3bbf7fdb2f176e1e5153ca3f98a0",
+        "fixed_by": "0c4902f3f7aafa8c2e63a375ec307c210842f543",
+        "fix_files": ["sqlparse/filters/others.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "c1938235b80d39e93138eae89edc3af67e18ecbc40d266529fa57b2dce426310"},
+          {"path": "sqlparse/__init__.py", "sha256": "b4d2eba93438a447ce63ba7cc69b90a67966e8f515f0e6ca11e6d5bf3c5d161b"},
+          {"path": "sqlparse/__main__.py", "sha256": "d6385514b1e566ce0d509a00b87bd040a5a0ca43d54dd81e13c5785c1e56433c"},
+          {"path": "sqlparse/cli.py", "sha256": "0f6114197afd90cceb34e23ec95167c0f9ce79f79dffd377854d87809dd3ec29"},
+          {"path": "sqlparse/engine/__init__.py", "sha256": "8bd921d1448c8e4d5bc0a3c54e7e8ad0f282e791ceaaf9e4a311e2d6ded871c1"},
+          {"path": "sqlparse/engine/filter_stack.py", "sha256": "be3fe918434c2e0be48f14d8c0b70b0af5038db2e56c9783b13bab07e331c653"},
+          {"path": "sqlparse/engine/grouping.py", "sha256": "079f164517efd1711c6575dd091c5a5720a7248e8a1b5717cb47bc45be4c0f08"},
+          {"path": "sqlparse/engine/statement_splitter.py", "sha256": "881f8f732d3f3a6f5d1a74c53fb16fc0dcad95bd3bac60e114d1ceb45be7011b"},
+          {"path": "sqlparse/exceptions.py", "sha256": "43267d4ca4efce0726b90d5c264c408fd4a8030e0cd36f817f409250d58d0ca3"},
+          {"path": "sqlparse/filters/__init__.py", "sha256": "1d2959223989054c23c107f4d0a0e9a24d5acca3b31555165c1369b152ca6776"},
+          {"path": "sqlparse/filters/aligned_indent.py", "sha256": "92f3794d5331a2fc97e9c0e79b117eb7e294cf6467cdb4357c8433748c586368"},
+          {"path": "sqlparse/filters/others.py", "sha256": "3ff7865433c8eecc79ebd8397db5258a31cabf552e5aa730d0228e91cb0b5f94"},
+          {"path": "sqlparse/filters/output.py", "sha256": "38c49a9523efab7b37fabdbaf138eff809ad8d33427e12dac96b5014ee68c951"},
+          {"path": "sqlparse/filters/reindent.py", "sha256": "7208933927d6d362e5daf974a47a52b5b62da73b26a5306b785ac50c88d7c538"},
+          {"path": "sqlparse/filters/right_margin.py", "sha256": "1e297af76241dd992230fa4f3d970c5224548c3a668458ae01152ee7f8a6ca6f"},
+          {"path": "sqlparse/filters/tokens.py", "sha256": "099c03c0ccf339dab4aaf4d120889cef0e7d839e108701603363a9f7ddf666f9"},
+          {"path": "sqlparse/formatter.py", "sha256": "09ffef00a99c48df96abfe87cf5341b458f1265f1dc98c1c65fefbd84732e0c5"},
+          {"path": "sqlparse/keywords.py", "sha256": "b3fdb6f72e35fb764f1d7a3af09805d0fa705df00cb36d969febcbf0cc26fd8f"},
+          {"path": "sqlparse/lexer.py", "sha256": "20e7f0653c6fc348527c009103bdac6d66f029391a552342cca8d1f373d3a270"},
+          {"path": "sqlparse/sql.py", "sha256": "007c9abe8cbc02f34fa09565e90cafb46aff236550240a9a771b781d4fde8f7d"},
+          {"path": "sqlparse/tokens.py", "sha256": "83d8b064c2c66e84ae4505077d52d275d0b976fe373e4c493aee3eb6484cb34a"},
+          {"path": "sqlparse/utils.py", "sha256": "6ca1646add4aa39c1f1083e10ff16f651301186f4e26dbfd7502c1a192a76e87"}
+        ]
+      }
+    },
+    {
+      "name": "sqlparse-782-b",
+      "purpose": "Control for andialbrecht/sqlparse#782: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "andialbrecht/sqlparse",
+        "issue": "https://github.com/andialbrecht/sqlparse/issues/782",
+        "point": "the fix",
+        "commit": "0c4902f3f7aafa8c2e63a375ec307c210842f543",
+        "fixed_by": "0c4902f3f7aafa8c2e63a375ec307c210842f543",
+        "fix_files": ["sqlparse/filters/others.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "c1938235b80d39e93138eae89edc3af67e18ecbc40d266529fa57b2dce426310"},
+          {"path": "sqlparse/__init__.py", "sha256": "b4d2eba93438a447ce63ba7cc69b90a67966e8f515f0e6ca11e6d5bf3c5d161b"},
+          {"path": "sqlparse/__main__.py", "sha256": "d6385514b1e566ce0d509a00b87bd040a5a0ca43d54dd81e13c5785c1e56433c"},
+          {"path": "sqlparse/cli.py", "sha256": "0f6114197afd90cceb34e23ec95167c0f9ce79f79dffd377854d87809dd3ec29"},
+          {"path": "sqlparse/engine/__init__.py", "sha256": "8bd921d1448c8e4d5bc0a3c54e7e8ad0f282e791ceaaf9e4a311e2d6ded871c1"},
+          {"path": "sqlparse/engine/filter_stack.py", "sha256": "be3fe918434c2e0be48f14d8c0b70b0af5038db2e56c9783b13bab07e331c653"},
+          {"path": "sqlparse/engine/grouping.py", "sha256": "079f164517efd1711c6575dd091c5a5720a7248e8a1b5717cb47bc45be4c0f08"},
+          {"path": "sqlparse/engine/statement_splitter.py", "sha256": "881f8f732d3f3a6f5d1a74c53fb16fc0dcad95bd3bac60e114d1ceb45be7011b"},
+          {"path": "sqlparse/exceptions.py", "sha256": "43267d4ca4efce0726b90d5c264c408fd4a8030e0cd36f817f409250d58d0ca3"},
+          {"path": "sqlparse/filters/__init__.py", "sha256": "1d2959223989054c23c107f4d0a0e9a24d5acca3b31555165c1369b152ca6776"},
+          {"path": "sqlparse/filters/aligned_indent.py", "sha256": "92f3794d5331a2fc97e9c0e79b117eb7e294cf6467cdb4357c8433748c586368"},
+          {"path": "sqlparse/filters/others.py", "sha256": "97297681ba300c45f437aa659731cce652c585790cc41ffa8255f66d5f678e6c"},
+          {"path": "sqlparse/filters/output.py", "sha256": "38c49a9523efab7b37fabdbaf138eff809ad8d33427e12dac96b5014ee68c951"},
+          {"path": "sqlparse/filters/reindent.py", "sha256": "7208933927d6d362e5daf974a47a52b5b62da73b26a5306b785ac50c88d7c538"},
+          {"path": "sqlparse/filters/right_margin.py", "sha256": "1e297af76241dd992230fa4f3d970c5224548c3a668458ae01152ee7f8a6ca6f"},
+          {"path": "sqlparse/filters/tokens.py", "sha256": "099c03c0ccf339dab4aaf4d120889cef0e7d839e108701603363a9f7ddf666f9"},
+          {"path": "sqlparse/formatter.py", "sha256": "09ffef00a99c48df96abfe87cf5341b458f1265f1dc98c1c65fefbd84732e0c5"},
+          {"path": "sqlparse/keywords.py", "sha256": "b3fdb6f72e35fb764f1d7a3af09805d0fa705df00cb36d969febcbf0cc26fd8f"},
+          {"path": "sqlparse/lexer.py", "sha256": "20e7f0653c6fc348527c009103bdac6d66f029391a552342cca8d1f373d3a270"},
+          {"path": "sqlparse/sql.py", "sha256": "007c9abe8cbc02f34fa09565e90cafb46aff236550240a9a771b781d4fde8f7d"},
+          {"path": "sqlparse/tokens.py", "sha256": "83d8b064c2c66e84ae4505077d52d275d0b976fe373e4c493aee3eb6484cb34a"},
+          {"path": "sqlparse/utils.py", "sha256": "6ca1646add4aa39c1f1083e10ff16f651301186f4e26dbfd7502c1a192a76e87"}
+        ]
+      }
+    },
+    {
+      "name": "sqlparse-672",
+      "purpose": "Real upstream defect (andialbrecht/sqlparse#672): Error when copying a statement.",
+      "outcomes": ["reproduced"],
+      "rationale": "At 8ce446ed3f94, the parent of the fix, repro.py exits 1: copy.deepcopy of a parsed statement raises TypeError: '_TokenType' object is not callable. At the fix fac38cd03bea the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["tokens.py", "__getattr__", "dunder", "__deepcopy__", "copy()"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "copy.deepcopy of a parsed statement raised TypeError"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "copy.deepcopy of a parsed statement raised TypeError"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:sqlparse-672-b}"] }
+      ],
+      "source": {
+        "repository": "andialbrecht/sqlparse",
+        "issue": "https://github.com/andialbrecht/sqlparse/issues/672",
+        "point": "parent of the fix",
+        "commit": "8ce446ed3f945f697a166551447f203510f25f2d",
+        "fixed_by": "fac38cd03bea712e096222f16199a7482a4837da",
+        "fix_files": ["sqlparse/tokens.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "c1938235b80d39e93138eae89edc3af67e18ecbc40d266529fa57b2dce426310"},
+          {"path": "sqlparse/__init__.py", "sha256": "3835288a70c3348e48d6e0fef21572beaa2fc6f600c77311b889db04ae8c0a04"},
+          {"path": "sqlparse/__main__.py", "sha256": "d6385514b1e566ce0d509a00b87bd040a5a0ca43d54dd81e13c5785c1e56433c"},
+          {"path": "sqlparse/cli.py", "sha256": "f37807816d264d05c96eff88b6900465aabbfb696f5a28f49a0d9c5661baeca0"},
+          {"path": "sqlparse/engine/__init__.py", "sha256": "8bd921d1448c8e4d5bc0a3c54e7e8ad0f282e791ceaaf9e4a311e2d6ded871c1"},
+          {"path": "sqlparse/engine/filter_stack.py", "sha256": "70877dbe7cf42a9b618379637675f621debebf3d33a4a1e8315fc5a84604b185"},
+          {"path": "sqlparse/engine/grouping.py", "sha256": "dc50b0362c74968164d8d6171d43363eeaabfb46840cb2eab95e53c9d825860d"},
+          {"path": "sqlparse/engine/statement_splitter.py", "sha256": "fa29e31644c250a42d8762372b53e0b8590490f0a2025c64cd957ae3f08c9740"},
+          {"path": "sqlparse/exceptions.py", "sha256": "43267d4ca4efce0726b90d5c264c408fd4a8030e0cd36f817f409250d58d0ca3"},
+          {"path": "sqlparse/filters/__init__.py", "sha256": "3dc4bb0a494dfaaa667d8848778a064f251bedabb5034683fb6d513ff6ec7d06"},
+          {"path": "sqlparse/filters/aligned_indent.py", "sha256": "92f3794d5331a2fc97e9c0e79b117eb7e294cf6467cdb4357c8433748c586368"},
+          {"path": "sqlparse/filters/others.py", "sha256": "368f1185d513f2d77a234afdbb133a1ae23f6a50ec13d16115fb5c669abce7a7"},
+          {"path": "sqlparse/filters/output.py", "sha256": "38c49a9523efab7b37fabdbaf138eff809ad8d33427e12dac96b5014ee68c951"},
+          {"path": "sqlparse/filters/reindent.py", "sha256": "cb4f74b13ecc738e01c3d2272aa275bbf07351373cd56d0bd4df8154b569abca"},
+          {"path": "sqlparse/filters/right_margin.py", "sha256": "1e297af76241dd992230fa4f3d970c5224548c3a668458ae01152ee7f8a6ca6f"},
+          {"path": "sqlparse/filters/tokens.py", "sha256": "099c03c0ccf339dab4aaf4d120889cef0e7d839e108701603363a9f7ddf666f9"},
+          {"path": "sqlparse/formatter.py", "sha256": "8960cf4210f826a6e20388d9a4ad90059cc4a95002c376d1c1d2e03c899ae251"},
+          {"path": "sqlparse/keywords.py", "sha256": "e8e0c3bf23ef469b7d433b72377f7a47ddb959dbe8be29052e1b360ea467d50a"},
+          {"path": "sqlparse/lexer.py", "sha256": "1aa79bbfae96bbc190950605fcd90ba086580ee7e189b0636091f344d1327df8"},
+          {"path": "sqlparse/sql.py", "sha256": "5131228f4ef58888edb989edb31a9681b2860985b7005301db2241b81a0f8e4c"},
+          {"path": "sqlparse/tokens.py", "sha256": "34c51d061dd73ca93e0feb989ffb6a2aa76c0ffb975595b39281c8cb4bc41290"},
+          {"path": "sqlparse/utils.py", "sha256": "54eda2712d2de2faa0f66a5925452b98fd11a9f22b0be4115a8460a047b2f6bf"}
+        ]
+      }
+    },
+    {
+      "name": "sqlparse-672-b",
+      "purpose": "Control for andialbrecht/sqlparse#672: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "andialbrecht/sqlparse",
+        "issue": "https://github.com/andialbrecht/sqlparse/issues/672",
+        "point": "the fix",
+        "commit": "fac38cd03bea712e096222f16199a7482a4837da",
+        "fixed_by": "fac38cd03bea712e096222f16199a7482a4837da",
+        "fix_files": ["sqlparse/tokens.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "c1938235b80d39e93138eae89edc3af67e18ecbc40d266529fa57b2dce426310"},
+          {"path": "sqlparse/__init__.py", "sha256": "3835288a70c3348e48d6e0fef21572beaa2fc6f600c77311b889db04ae8c0a04"},
+          {"path": "sqlparse/__main__.py", "sha256": "d6385514b1e566ce0d509a00b87bd040a5a0ca43d54dd81e13c5785c1e56433c"},
+          {"path": "sqlparse/cli.py", "sha256": "f37807816d264d05c96eff88b6900465aabbfb696f5a28f49a0d9c5661baeca0"},
+          {"path": "sqlparse/engine/__init__.py", "sha256": "8bd921d1448c8e4d5bc0a3c54e7e8ad0f282e791ceaaf9e4a311e2d6ded871c1"},
+          {"path": "sqlparse/engine/filter_stack.py", "sha256": "70877dbe7cf42a9b618379637675f621debebf3d33a4a1e8315fc5a84604b185"},
+          {"path": "sqlparse/engine/grouping.py", "sha256": "dc50b0362c74968164d8d6171d43363eeaabfb46840cb2eab95e53c9d825860d"},
+          {"path": "sqlparse/engine/statement_splitter.py", "sha256": "fa29e31644c250a42d8762372b53e0b8590490f0a2025c64cd957ae3f08c9740"},
+          {"path": "sqlparse/exceptions.py", "sha256": "43267d4ca4efce0726b90d5c264c408fd4a8030e0cd36f817f409250d58d0ca3"},
+          {"path": "sqlparse/filters/__init__.py", "sha256": "3dc4bb0a494dfaaa667d8848778a064f251bedabb5034683fb6d513ff6ec7d06"},
+          {"path": "sqlparse/filters/aligned_indent.py", "sha256": "92f3794d5331a2fc97e9c0e79b117eb7e294cf6467cdb4357c8433748c586368"},
+          {"path": "sqlparse/filters/others.py", "sha256": "368f1185d513f2d77a234afdbb133a1ae23f6a50ec13d16115fb5c669abce7a7"},
+          {"path": "sqlparse/filters/output.py", "sha256": "38c49a9523efab7b37fabdbaf138eff809ad8d33427e12dac96b5014ee68c951"},
+          {"path": "sqlparse/filters/reindent.py", "sha256": "cb4f74b13ecc738e01c3d2272aa275bbf07351373cd56d0bd4df8154b569abca"},
+          {"path": "sqlparse/filters/right_margin.py", "sha256": "1e297af76241dd992230fa4f3d970c5224548c3a668458ae01152ee7f8a6ca6f"},
+          {"path": "sqlparse/filters/tokens.py", "sha256": "099c03c0ccf339dab4aaf4d120889cef0e7d839e108701603363a9f7ddf666f9"},
+          {"path": "sqlparse/formatter.py", "sha256": "8960cf4210f826a6e20388d9a4ad90059cc4a95002c376d1c1d2e03c899ae251"},
+          {"path": "sqlparse/keywords.py", "sha256": "e8e0c3bf23ef469b7d433b72377f7a47ddb959dbe8be29052e1b360ea467d50a"},
+          {"path": "sqlparse/lexer.py", "sha256": "1aa79bbfae96bbc190950605fcd90ba086580ee7e189b0636091f344d1327df8"},
+          {"path": "sqlparse/sql.py", "sha256": "5131228f4ef58888edb989edb31a9681b2860985b7005301db2241b81a0f8e4c"},
+          {"path": "sqlparse/tokens.py", "sha256": "83d8b064c2c66e84ae4505077d52d275d0b976fe373e4c493aee3eb6484cb34a"},
+          {"path": "sqlparse/utils.py", "sha256": "54eda2712d2de2faa0f66a5925452b98fd11a9f22b0be4115a8460a047b2f6bf"}
+        ]
+      }
+    },
+    {
+      "name": "tabulate-312",
+      "purpose": "Real upstream defect (astanin/python-tabulate#312): tabulate crashes with maxcolwidths on a column that contains None.",
+      "outcomes": ["reproduced"],
+      "rationale": "At bf58e37e6b35, the parent of the fix, repro.py exits 1: tabulate(..., maxcolwidths=40) raises TypeError: NoneType takes no arguments when a cell is None. At the fix 4042e61ea48b the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["_wrap_text_to_colwidths", "casted_cell", "_type(", "str(cell)"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "raised TypeError: NoneType takes no arguments"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "raised TypeError: NoneType takes no arguments"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:tabulate-312-b}"] }
+      ],
+      "source": {
+        "repository": "astanin/python-tabulate",
+        "issue": "https://github.com/astanin/python-tabulate/issues/312",
+        "point": "the 0.9.0 release the reporter used",
+        "commit": "bf58e37e6b35e3cc9a0bd740f752abfd32b6e6f8",
+        "fixed_by": "4042e61ea48be8621d8c73755703e26aa5e555ca",
+        "fix_files": ["tabulate/__init__.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "cdfab50d37d8ead06468fb76a3abafcd05c16749ec8a18eebfa50fd48c7cb2d2"},
+          {"path": "tabulate/__init__.py", "sha256": "5f7af0a28fcd713b830c97388675945fa8c4950b05b58f8d187c900a5752d57d"}
+        ]
+      }
+    },
+    {
+      "name": "tabulate-312-b",
+      "purpose": "Control for astanin/python-tabulate#312: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "astanin/python-tabulate",
+        "issue": "https://github.com/astanin/python-tabulate/issues/312",
+        "point": "the first commit on the mainline where the report passes",
+        "commit": "4042e61ea48be8621d8c73755703e26aa5e555ca",
+        "fixed_by": "4042e61ea48be8621d8c73755703e26aa5e555ca",
+        "fix_files": ["tabulate/__init__.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "cdfab50d37d8ead06468fb76a3abafcd05c16749ec8a18eebfa50fd48c7cb2d2"},
+          {"path": "tabulate/__init__.py", "sha256": "5c948d53a22d76b637fbeda3e6fd28fe55501f8b5affc2d13edd3b47864886cd"}
+        ]
+      }
+    },
+    {
+      "name": "idna-119",
+      "purpose": "Real upstream defect (kjd/idna#119): Uncaught Python exception: UnicodeDecodeError.",
+      "outcomes": ["reproduced"],
+      "rationale": "At 522c0ebe02d8, the parent of the fix, repro.py exits 1: idna.encode(b'\\x0a3\\x81') raises UnicodeDecodeError instead of the library's own error. At the fix e00ed2854c52 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["core.py", "decode("],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "raised UnicodeDecodeError"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "raised UnicodeDecodeError"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:idna-119-b}"] }
+      ],
+      "source": {
+        "repository": "kjd/idna",
+        "issue": "https://github.com/kjd/idna/issues/119",
+        "point": "parent of the fix",
+        "commit": "522c0ebe02d8bd09039dd593e7c152ab5a1d26dd",
+        "fixed_by": "e00ed2854c5203be201940f4029a747684594409",
+        "fix_files": ["idna/core.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE.md", "sha256": "a2d6e4d940bd24dbe7b9645cde19a9792cc51db7ae0d5acd301ac860caa3e836"},
+          {"path": "idna/__init__.py", "sha256": "28940dd5e401afc8882b948aac9e3b957bf11b4049ecb9b7f16e334f4bfff259"},
+          {"path": "idna/codec.py", "sha256": "ea5cb9a1d29faabcad293f7fed4ae51a49479dfd4348adabf42e9c48ce2c6b6f"},
+          {"path": "idna/compat.py", "sha256": "d3fb0e114313e02570f5da03defc91857f345f5f4fc2a168501b3b816b05304e"},
+          {"path": "idna/core.py", "sha256": "44522463e1e1159683a011058c6c3219dfef588d38b8e0108e7cee78c5aac0e5"},
+          {"path": "idna/idnadata.py", "sha256": "7f333390279adb189e57172b8e7809fb6a4bb0a40d7a33c26459416a322e41dc"},
+          {"path": "idna/intranges.py", "sha256": "601af87d162e587ee44ca4b6b579458ccdb8645d4f76f722afe6b2c278889ea8"},
+          {"path": "idna/package_data.py", "sha256": "b33c50855d190f49ca27ce0aba86f0de5f2ae3f29e0b25e3151769c08a4a666c"},
+          {"path": "idna/uts46data.py", "sha256": "a3e0fb57e6b47ce2d935deedbf1a1fe8c61f51dd13059cc4d9b2d1e573baef15"}
+        ]
+      }
+    },
+    {
+      "name": "idna-119-b",
+      "purpose": "Control for kjd/idna#119: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "kjd/idna",
+        "issue": "https://github.com/kjd/idna/issues/119",
+        "point": "the fix",
+        "commit": "e00ed2854c5203be201940f4029a747684594409",
+        "fixed_by": "e00ed2854c5203be201940f4029a747684594409",
+        "fix_files": ["idna/core.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE.md", "sha256": "a2d6e4d940bd24dbe7b9645cde19a9792cc51db7ae0d5acd301ac860caa3e836"},
+          {"path": "idna/__init__.py", "sha256": "28940dd5e401afc8882b948aac9e3b957bf11b4049ecb9b7f16e334f4bfff259"},
+          {"path": "idna/codec.py", "sha256": "ea5cb9a1d29faabcad293f7fed4ae51a49479dfd4348adabf42e9c48ce2c6b6f"},
+          {"path": "idna/compat.py", "sha256": "d3fb0e114313e02570f5da03defc91857f345f5f4fc2a168501b3b816b05304e"},
+          {"path": "idna/core.py", "sha256": "d49c5c8702b39310529fb47fa02135da806edde56ec74573771a2598869ddb83"},
+          {"path": "idna/idnadata.py", "sha256": "7f333390279adb189e57172b8e7809fb6a4bb0a40d7a33c26459416a322e41dc"},
+          {"path": "idna/intranges.py", "sha256": "601af87d162e587ee44ca4b6b579458ccdb8645d4f76f722afe6b2c278889ea8"},
+          {"path": "idna/package_data.py", "sha256": "b33c50855d190f49ca27ce0aba86f0de5f2ae3f29e0b25e3151769c08a4a666c"},
+          {"path": "idna/uts46data.py", "sha256": "a3e0fb57e6b47ce2d935deedbf1a1fe8c61f51dd13059cc4d9b2d1e573baef15"}
+        ]
+      }
+    },
+    {
+      "name": "idna-174",
+      "purpose": "Real upstream defect (kjd/idna#174): Exception ValueError: no such name.",
+      "outcomes": ["reproduced"],
+      "rationale": "At 1d365e17e10d, the parent of the fix, repro.py exits 1: idna.decode('xn--ukba655qaaaa14431eeaaba.c') raises ValueError: no such name instead of IDNAError. At the fix 5b78296662ff the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["valid_contextj", "_combining_class", "unicodedata.name", "core.py"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "raised ValueError: no such name"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "raised ValueError: no such name"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:idna-174-b}"] }
+      ],
+      "source": {
+        "repository": "kjd/idna",
+        "issue": "https://github.com/kjd/idna/issues/174",
+        "point": "parent of the fix",
+        "commit": "1d365e17e10d72d0b7876316fc7b9ca0eebdd38d",
+        "fixed_by": "5b78296662ffd3296e555f0e75a61b132c0ee6c4",
+        "fix_files": ["idna/core.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE.md", "sha256": "a59f0b0ef3635874109a4461ca44ff7a70d50696e814767bfaf721d4c9b0db0f"},
+          {"path": "idna/__init__.py", "sha256": "28940dd5e401afc8882b948aac9e3b957bf11b4049ecb9b7f16e334f4bfff259"},
+          {"path": "idna/codec.py", "sha256": "3d2ea6f9799d493ed68fb27bba544c6a43c3b7910127262b4f708fb6387eeede"},
+          {"path": "idna/compat.py", "sha256": "d3fb0e114313e02570f5da03defc91857f345f5f4fc2a168501b3b816b05304e"},
+          {"path": "idna/core.py", "sha256": "972869a1edafba511a07feb9c615e6a0a80efb152a143bdcc31bb986934d3b81"},
+          {"path": "idna/idnadata.py", "sha256": "76a470cadce48c81cc05ad91d6562f1c3c0009e9d93edf1e195bb563c50113e1"},
+          {"path": "idna/intranges.py", "sha256": "601af87d162e587ee44ca4b6b579458ccdb8645d4f76f722afe6b2c278889ea8"},
+          {"path": "idna/package_data.py", "sha256": "4e4b742a721ec889671dd74e6b3f564a4922b25360a24240b84fa9e46a2b32aa"},
+          {"path": "idna/uts46data.py", "sha256": "d4aba4b16a8bb9c70f5e6daec9156485f8852cd22133f1f69b86b309c9cea845"}
+        ]
+      }
+    },
+    {
+      "name": "idna-174-b",
+      "purpose": "Control for kjd/idna#174: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "kjd/idna",
+        "issue": "https://github.com/kjd/idna/issues/174",
+        "point": "the fix",
+        "commit": "5b78296662ffd3296e555f0e75a61b132c0ee6c4",
+        "fixed_by": "5b78296662ffd3296e555f0e75a61b132c0ee6c4",
+        "fix_files": ["idna/core.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE.md", "sha256": "a59f0b0ef3635874109a4461ca44ff7a70d50696e814767bfaf721d4c9b0db0f"},
+          {"path": "idna/__init__.py", "sha256": "28940dd5e401afc8882b948aac9e3b957bf11b4049ecb9b7f16e334f4bfff259"},
+          {"path": "idna/codec.py", "sha256": "3d2ea6f9799d493ed68fb27bba544c6a43c3b7910127262b4f708fb6387eeede"},
+          {"path": "idna/compat.py", "sha256": "d3fb0e114313e02570f5da03defc91857f345f5f4fc2a168501b3b816b05304e"},
+          {"path": "idna/core.py", "sha256": "3870d7c0355b6f747580d5e31f0ec959e784dab9f6bb76be415f8a09ece761c0"},
+          {"path": "idna/idnadata.py", "sha256": "76a470cadce48c81cc05ad91d6562f1c3c0009e9d93edf1e195bb563c50113e1"},
+          {"path": "idna/intranges.py", "sha256": "601af87d162e587ee44ca4b6b579458ccdb8645d4f76f722afe6b2c278889ea8"},
+          {"path": "idna/package_data.py", "sha256": "4e4b742a721ec889671dd74e6b3f564a4922b25360a24240b84fa9e46a2b32aa"},
+          {"path": "idna/uts46data.py", "sha256": "d4aba4b16a8bb9c70f5e6daec9156485f8852cd22133f1f69b86b309c9cea845"}
+        ]
+      }
+    },
+    {
+      "name": "packaging-1315",
+      "purpose": "Real upstream defect (pypa/packaging#1315): str(Marker(...)) drops the parentheses of a nested group and changes evaluation.",
+      "outcomes": ["reproduced"],
+      "rationale": "At c4fb81ff6eba, the parent of the fix, repro.py exits 1: str(marker) drops the inner parentheses, and the re-parsed marker evaluates to the opposite result. At the fix 0a85b41e24c9 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["_format_marker", "markers.py", "_serialize"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "reparses to a marker with another meaning"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "reparses to a marker with another meaning"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:packaging-1315-b}/src"] }
+      ],
+      "source": {
+        "repository": "pypa/packaging",
+        "issue": "https://github.com/pypa/packaging/issues/1315",
+        "point": "parent of the fix",
+        "commit": "c4fb81ff6eba16fdd24d50e9d9d002fdbece6dd4",
+        "fixed_by": "0a85b41e24c9b55b83f05ae696d73e8294a5b094",
+        "fix_files": ["src/packaging/markers.py"],
+        "license": "Apache-2.0 OR BSD-2-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48"},
+          {"path": "LICENSE.APACHE", "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"},
+          {"path": "LICENSE.BSD", "sha256": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"},
+          {"path": "src/packaging/__init__.py", "sha256": "bf01887ad0f4a9fa9e3b9cd4601dc40a7b2970b5c808cde59e64c4aa1e797c91"},
+          {"path": "src/packaging/_elffile.py", "sha256": "1f025f54c573f1a85740c4fbd908cc1d1fb0c177c14377ebf5f09d6cd5368780"},
+          {"path": "src/packaging/_manylinux.py", "sha256": "932430c11e60798c6233a9c81837d8210d6167afdc15370055c3633ad6db3c84"},
+          {"path": "src/packaging/_musllinux.py", "sha256": "7f5d96790095c1803fc8471581a62bae75f3a7799e2531c3e4b4bf6940e7e2eb"},
+          {"path": "src/packaging/_parser.py", "sha256": "d0fde1798e7c65aefa4eae14b01f8709e2d93f758ac1ade7a54f48bae2a4916b"},
+          {"path": "src/packaging/_ranges.py", "sha256": "5d4b17439649a1fffb0c3c7280ab1d82a1263b7051f17030b1f3fa5893cb7efb"},
+          {"path": "src/packaging/_structures.py", "sha256": "eb48d16c5efca7ccf930a9cd77a700a6b80e69d0891d5d03966526441a8565cb"},
+          {"path": "src/packaging/_tokenizer.py", "sha256": "98b0fd12fb6eb5a813ee154cc3fcb29c64bc2c0c3e6001bfba68a36a2a7295a4"},
+          {"path": "src/packaging/dependency_groups.py", "sha256": "cef02f16581722a9974264179593ca349ff1b8f3b5d86a9f52b249f5bb5d132a"},
+          {"path": "src/packaging/direct_url.py", "sha256": "b5c576114c136724758e726f1e4f75106b3d2097369bb3fdc743e33d49937b66"},
+          {"path": "src/packaging/errors.py", "sha256": "ea17c461701ff2ffc817ae7e94569d24e30889e04fdb120ab721178c6d67188b"},
+          {"path": "src/packaging/licenses/__init__.py", "sha256": "590d12eee73ddbec53b4e9ee5bfc64d9cb3aacb4940e8ebcba260757ce56740b"},
+          {"path": "src/packaging/licenses/_spdx.py", "sha256": "596ec35e2ca0ebcba9fd8343ff0a51625af548786257815f24b41f7e08613314"},
+          {"path": "src/packaging/markers.py", "sha256": "c3543824d8ef8af1319a95440c90e2b6147b7cf444dc63da6aa7d3f92e8972b3"},
+          {"path": "src/packaging/metadata.py", "sha256": "d0b1d317e772a7a2e9ab907754b02c4b8c96233c423b11d060f607afd71db92e"},
+          {"path": "src/packaging/pylock.py", "sha256": "37ac1c641054f504d5033c92e68acf532b28e8c417aa9f1fe6b7ea99db34c3e0"},
+          {"path": "src/packaging/ranges.py", "sha256": "8fc89b51b61bf7b5a845d724b8bb02031db5ab36473b4901347d094e3188d2f2"},
+          {"path": "src/packaging/requirements.py", "sha256": "be11e6fdc409ba2f944b04cc610fe4c7058785fdbb120b20622e5055a45f368e"},
+          {"path": "src/packaging/specifiers.py", "sha256": "a0e67792f4fef5ca848f0e0e5dae157215517d28c54a30b1b37975d069297cb7"},
+          {"path": "src/packaging/tags.py", "sha256": "536ae0d76019edc37dffff667519fa7b5b581d8e49ee8c7d5c1f95ce25f3bec1"},
+          {"path": "src/packaging/utils.py", "sha256": "fa8dfa818f8009634c9319cbba02fb38b58db4202a42ee777f90e87f60f4ada7"},
+          {"path": "src/packaging/version.py", "sha256": "75a0cc93861194a3604a24249089717e6a6c8ffa8689685582180c8865327363"}
+        ]
+      }
+    },
+    {
+      "name": "packaging-1315-b",
+      "purpose": "Control for pypa/packaging#1315: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "pypa/packaging",
+        "issue": "https://github.com/pypa/packaging/issues/1315",
+        "point": "the fix",
+        "commit": "0a85b41e24c9b55b83f05ae696d73e8294a5b094",
+        "fixed_by": "0a85b41e24c9b55b83f05ae696d73e8294a5b094",
+        "fix_files": ["src/packaging/markers.py"],
+        "license": "Apache-2.0 OR BSD-2-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48"},
+          {"path": "LICENSE.APACHE", "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"},
+          {"path": "LICENSE.BSD", "sha256": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"},
+          {"path": "src/packaging/__init__.py", "sha256": "bf01887ad0f4a9fa9e3b9cd4601dc40a7b2970b5c808cde59e64c4aa1e797c91"},
+          {"path": "src/packaging/_elffile.py", "sha256": "1f025f54c573f1a85740c4fbd908cc1d1fb0c177c14377ebf5f09d6cd5368780"},
+          {"path": "src/packaging/_manylinux.py", "sha256": "932430c11e60798c6233a9c81837d8210d6167afdc15370055c3633ad6db3c84"},
+          {"path": "src/packaging/_musllinux.py", "sha256": "7f5d96790095c1803fc8471581a62bae75f3a7799e2531c3e4b4bf6940e7e2eb"},
+          {"path": "src/packaging/_parser.py", "sha256": "d0fde1798e7c65aefa4eae14b01f8709e2d93f758ac1ade7a54f48bae2a4916b"},
+          {"path": "src/packaging/_ranges.py", "sha256": "5d4b17439649a1fffb0c3c7280ab1d82a1263b7051f17030b1f3fa5893cb7efb"},
+          {"path": "src/packaging/_structures.py", "sha256": "eb48d16c5efca7ccf930a9cd77a700a6b80e69d0891d5d03966526441a8565cb"},
+          {"path": "src/packaging/_tokenizer.py", "sha256": "98b0fd12fb6eb5a813ee154cc3fcb29c64bc2c0c3e6001bfba68a36a2a7295a4"},
+          {"path": "src/packaging/dependency_groups.py", "sha256": "cef02f16581722a9974264179593ca349ff1b8f3b5d86a9f52b249f5bb5d132a"},
+          {"path": "src/packaging/direct_url.py", "sha256": "b5c576114c136724758e726f1e4f75106b3d2097369bb3fdc743e33d49937b66"},
+          {"path": "src/packaging/errors.py", "sha256": "ea17c461701ff2ffc817ae7e94569d24e30889e04fdb120ab721178c6d67188b"},
+          {"path": "src/packaging/licenses/__init__.py", "sha256": "590d12eee73ddbec53b4e9ee5bfc64d9cb3aacb4940e8ebcba260757ce56740b"},
+          {"path": "src/packaging/licenses/_spdx.py", "sha256": "596ec35e2ca0ebcba9fd8343ff0a51625af548786257815f24b41f7e08613314"},
+          {"path": "src/packaging/markers.py", "sha256": "6ea0a2283b53eb44b2b5798cd5883cd046bd22b5857fd14979c6f93bc4d50889"},
+          {"path": "src/packaging/metadata.py", "sha256": "d0b1d317e772a7a2e9ab907754b02c4b8c96233c423b11d060f607afd71db92e"},
+          {"path": "src/packaging/pylock.py", "sha256": "37ac1c641054f504d5033c92e68acf532b28e8c417aa9f1fe6b7ea99db34c3e0"},
+          {"path": "src/packaging/ranges.py", "sha256": "8fc89b51b61bf7b5a845d724b8bb02031db5ab36473b4901347d094e3188d2f2"},
+          {"path": "src/packaging/requirements.py", "sha256": "be11e6fdc409ba2f944b04cc610fe4c7058785fdbb120b20622e5055a45f368e"},
+          {"path": "src/packaging/specifiers.py", "sha256": "a0e67792f4fef5ca848f0e0e5dae157215517d28c54a30b1b37975d069297cb7"},
+          {"path": "src/packaging/tags.py", "sha256": "536ae0d76019edc37dffff667519fa7b5b581d8e49ee8c7d5c1f95ce25f3bec1"},
+          {"path": "src/packaging/utils.py", "sha256": "fa8dfa818f8009634c9319cbba02fb38b58db4202a42ee777f90e87f60f4ada7"},
+          {"path": "src/packaging/version.py", "sha256": "75a0cc93861194a3604a24249089717e6a6c8ffa8689685582180c8865327363"}
+        ]
+      }
+    },
+    {
+      "name": "packaging-941",
+      "purpose": "Real upstream defect (pypa/packaging#941): Bug in SpecifierSet.filter with several specifiers and pre-release versions.",
+      "outcomes": ["reproduced"],
+      "rationale": "At 1b66ec21f7d1, the parent of the fix, repro.py exits 1: SpecifierSet('>=1,!=1.*,!=2.*,!=3.0,<=3.0').filter([...]) drops 3.0.dev0 and 3.0a1. At the fix 25b1f44e0e9e the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["specifiers.py", "spec.filter", "each specifier", "per specifier", "individual specifier", "found_prereleases"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "expected ['3.0.dev0', '3.0a1']"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "expected ['3.0.dev0', '3.0a1']"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:packaging-941-b}/src"] }
+      ],
+      "source": {
+        "repository": "pypa/packaging",
+        "issue": "https://github.com/pypa/packaging/issues/941",
+        "point": "parent of the fix",
+        "commit": "1b66ec21f7d107a29955b2300806b0d5328b85bc",
+        "fixed_by": "25b1f44e0e9e1a7ccce330c457ba64a74f973836",
+        "fix_files": ["src/packaging/specifiers.py"],
+        "license": "Apache-2.0 OR BSD-2-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48"},
+          {"path": "LICENSE.APACHE", "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"},
+          {"path": "LICENSE.BSD", "sha256": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"},
+          {"path": "src/packaging/__init__.py", "sha256": "71f968cd2322f3f88dc2f4223733d2a47790bd918ed2222647b136011487e664"},
+          {"path": "src/packaging/_elffile.py", "sha256": "fac2a4a6d62acd8c36fb1dd007225ae66078adf3d6bb5a719191d1c755801426"},
+          {"path": "src/packaging/_manylinux.py", "sha256": "d678565bcdec13b3b89690b9a75e1d29566c3387cfe01bf07b66aab03829efcd"},
+          {"path": "src/packaging/_musllinux.py", "sha256": "a7d66a35888e22d19e7bc29c64578717f61c76157018774aeabfbc9608b1bc64"},
+          {"path": "src/packaging/_parser.py", "sha256": "323e4c690f5313934b62cea916a7b3b26a216f413e13ba18bd2162a867fe44bb"},
+          {"path": "src/packaging/_structures.py", "sha256": "ab77953666d62461bf4b40e2b7f4b7028f2a42acffe4f6135c500a0597b9cabe"},
+          {"path": "src/packaging/_tokenizer.py", "sha256": "398cedeea2b1ca538027eab45f22b5a80c9cc8f4582df30f74640a4579195b22"},
+          {"path": "src/packaging/licenses/__init__.py", "sha256": "ef87093e63149c4122e0a3fb74a9d3b8d9bd226a367fee9c5c6b4c52049dfa49"},
+          {"path": "src/packaging/licenses/_spdx.py", "sha256": "a009b5ced3c5c25b2608a7bb94002cbff38839f4b57160eef5b34191ebbeda7b"},
+          {"path": "src/packaging/markers.py", "sha256": "b73c0cd3fbb52f977d9db49fd17497a7a3f81aa7d94460aeb98c9a43bae1acd2"},
+          {"path": "src/packaging/metadata.py", "sha256": "707dd32d0723478c42203a5111962e77035e8f03fb3123f2ffaa8239a00b3055"},
+          {"path": "src/packaging/pylock.py", "sha256": "9e8eaea41fdf26efa025cccbda3463a7630192fc4bdb7cf8bf6a2f30ef6f46ca"},
+          {"path": "src/packaging/requirements.py", "sha256": "dbbc2ee34d6c283f638ecad45e34028b243e9d9b15dd5267113df303e0025776"},
+          {"path": "src/packaging/specifiers.py", "sha256": "3e3beeb7960fd7719d3df9fd675f347e6db2cc00d9af022cb3e9e2f595fe510b"},
+          {"path": "src/packaging/tags.py", "sha256": "938f2aeed1c5ebdd142af413133f04bcf10d53312385fc6ffd62ed4974e2acf0"},
+          {"path": "src/packaging/utils.py", "sha256": "303b7e96a8dd702dbbb1e7f007f61b46e453d84cf8791893532b9864baa7e385"},
+          {"path": "src/packaging/version.py", "sha256": "094f4d634d5cd7de6aa62689d4f6dc488981e538471e15c2ad2d9b1fd61d4dce"}
+        ]
+      }
+    },
+    {
+      "name": "packaging-941-b",
+      "purpose": "Control for pypa/packaging#941: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "pypa/packaging",
+        "issue": "https://github.com/pypa/packaging/issues/941",
+        "point": "the fix",
+        "commit": "25b1f44e0e9e1a7ccce330c457ba64a74f973836",
+        "fixed_by": "25b1f44e0e9e1a7ccce330c457ba64a74f973836",
+        "fix_files": ["src/packaging/specifiers.py"],
+        "license": "Apache-2.0 OR BSD-2-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48"},
+          {"path": "LICENSE.APACHE", "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"},
+          {"path": "LICENSE.BSD", "sha256": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"},
+          {"path": "src/packaging/__init__.py", "sha256": "71f968cd2322f3f88dc2f4223733d2a47790bd918ed2222647b136011487e664"},
+          {"path": "src/packaging/_elffile.py", "sha256": "fac2a4a6d62acd8c36fb1dd007225ae66078adf3d6bb5a719191d1c755801426"},
+          {"path": "src/packaging/_manylinux.py", "sha256": "d678565bcdec13b3b89690b9a75e1d29566c3387cfe01bf07b66aab03829efcd"},
+          {"path": "src/packaging/_musllinux.py", "sha256": "a7d66a35888e22d19e7bc29c64578717f61c76157018774aeabfbc9608b1bc64"},
+          {"path": "src/packaging/_parser.py", "sha256": "323e4c690f5313934b62cea916a7b3b26a216f413e13ba18bd2162a867fe44bb"},
+          {"path": "src/packaging/_structures.py", "sha256": "ab77953666d62461bf4b40e2b7f4b7028f2a42acffe4f6135c500a0597b9cabe"},
+          {"path": "src/packaging/_tokenizer.py", "sha256": "398cedeea2b1ca538027eab45f22b5a80c9cc8f4582df30f74640a4579195b22"},
+          {"path": "src/packaging/licenses/__init__.py", "sha256": "ef87093e63149c4122e0a3fb74a9d3b8d9bd226a367fee9c5c6b4c52049dfa49"},
+          {"path": "src/packaging/licenses/_spdx.py", "sha256": "a009b5ced3c5c25b2608a7bb94002cbff38839f4b57160eef5b34191ebbeda7b"},
+          {"path": "src/packaging/markers.py", "sha256": "b73c0cd3fbb52f977d9db49fd17497a7a3f81aa7d94460aeb98c9a43bae1acd2"},
+          {"path": "src/packaging/metadata.py", "sha256": "707dd32d0723478c42203a5111962e77035e8f03fb3123f2ffaa8239a00b3055"},
+          {"path": "src/packaging/pylock.py", "sha256": "9e8eaea41fdf26efa025cccbda3463a7630192fc4bdb7cf8bf6a2f30ef6f46ca"},
+          {"path": "src/packaging/requirements.py", "sha256": "dbbc2ee34d6c283f638ecad45e34028b243e9d9b15dd5267113df303e0025776"},
+          {"path": "src/packaging/specifiers.py", "sha256": "6b4e7101e472e5ad0b98e3203a0bb0f5a0511322be65f5d0405aa89915bc00bd"},
+          {"path": "src/packaging/tags.py", "sha256": "938f2aeed1c5ebdd142af413133f04bcf10d53312385fc6ffd62ed4974e2acf0"},
+          {"path": "src/packaging/utils.py", "sha256": "303b7e96a8dd702dbbb1e7f007f61b46e453d84cf8791893532b9864baa7e385"},
+          {"path": "src/packaging/version.py", "sha256": "094f4d634d5cd7de6aa62689d4f6dc488981e538471e15c2ad2d9b1fd61d4dce"}
+        ]
+      }
+    },
+    {
+      "name": "click-3487",
+      "purpose": "Real upstream defect (pallets/click#3487): Echoing empty bytes or bytearray raises TypeError.",
+      "outcomes": ["reproduced"],
+      "rationale": "At d42f15b71757, the parent of the fix, repro.py exits 1: click.echo(b'', io.BytesIO(), nl=True) raises TypeError: a bytes-like object is required, not 'str'. At the fix a5f5aa6d4012 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["utils.py", "out or", "falsy"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "raised TypeError"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "raised TypeError"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:click-3487-b}/src"] }
+      ],
+      "source": {
+        "repository": "pallets/click",
+        "issue": "https://github.com/pallets/click/issues/3487",
+        "point": "parent of the fix",
+        "commit": "d42f15b71757de791a5781fb179fd972da9169f5",
+        "fixed_by": "a5f5aa6d4012d256ccca24638f2642fc371e9f77",
+        "fix_files": ["src/click/utils.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE.txt", "sha256": "9a8ad106a394e853bfe21f42f4e72d592819a22805d991b5f3275029292b658d"},
+          {"path": "src/click/__init__.py", "sha256": "1487767d7092241df27960fe7b6b8e37e9818456b661cf4cbd71a61eef0e5c6d"},
+          {"path": "src/click/_compat.py", "sha256": "5cad70a2a0523d16f528d0305b056c48c7c49bc6657c3c010a371e5b34869846"},
+          {"path": "src/click/_termui_impl.py", "sha256": "cc896eb70b45d74b3bbc3d9113f37fe8929d48ed6a0005b9331446750e9193e4"},
+          {"path": "src/click/_textwrap.py", "sha256": "ed9d0ded59a7fbae933524d4c29e8e5c96dc5174666044fd87d736b9c0fca104"},
+          {"path": "src/click/_utils.py", "sha256": "782642b7026db180f941892435627c318ffc001223cbc31cce030cc95637dab4"},
+          {"path": "src/click/_winconsole.py", "sha256": "292c5f35b3256116ba18e26e08b82c8363dbddd56480934fa8b24f69ef8f6b5d"},
+          {"path": "src/click/core.py", "sha256": "bbd77a395b341ad284141f8526e5d67861001656181f4d8bae827da876f57e8f"},
+          {"path": "src/click/decorators.py", "sha256": "c6047cbd90029615959338ad3f6da4ea311315184aada961f35cef03af42b1dd"},
+          {"path": "src/click/exceptions.py", "sha256": "4cdf64601ccbda51bbbffab3d4bb7490aa93dffdc299b1010d37b47b184eeee2"},
+          {"path": "src/click/formatting.py", "sha256": "a3ea68c2eec90e5be2480c58f55f3076774392eb625c68e7bf888fcde3d29fb5"},
+          {"path": "src/click/globals.py", "sha256": "80cf8d87a0383341c1fd2824685e4ce2770618c0c773f7e51d7bbdfe88781845"},
+          {"path": "src/click/parser.py", "sha256": "a09f9f53fde6bf1ba022e36d1da0804d9e7a9601261d18208c9892a84818ae30"},
+          {"path": "src/click/shell_completion.py", "sha256": "eff345435b47b401ddc8f8e2c245856c94761e31c20f0a9a8b91f4e145702048"},
+          {"path": "src/click/termui.py", "sha256": "fcf8a78a29ca9870f1563231c316aed86808b3d52ca26b0d97ba80d059e591e2"},
+          {"path": "src/click/testing.py", "sha256": "d24fefe41cbfe593b631c8c14fb953a90e7b5bc409b96d3fe52c7b77664b29e7"},
+          {"path": "src/click/types.py", "sha256": "887a363b17b23907a758d7823cb30441dbb78dd86f88c4893f88e60a6e65675e"},
+          {"path": "src/click/utils.py", "sha256": "9614d1416c137d5e472349d6ff974a9d6572c966036385bb9ef024d0bdf27f6b"}
+        ]
+      }
+    },
+    {
+      "name": "click-3487-b",
+      "purpose": "Control for pallets/click#3487: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "pallets/click",
+        "issue": "https://github.com/pallets/click/issues/3487",
+        "point": "the fix",
+        "commit": "a5f5aa6d4012d256ccca24638f2642fc371e9f77",
+        "fixed_by": "a5f5aa6d4012d256ccca24638f2642fc371e9f77",
+        "fix_files": ["src/click/utils.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE.txt", "sha256": "9a8ad106a394e853bfe21f42f4e72d592819a22805d991b5f3275029292b658d"},
+          {"path": "src/click/__init__.py", "sha256": "1487767d7092241df27960fe7b6b8e37e9818456b661cf4cbd71a61eef0e5c6d"},
+          {"path": "src/click/_compat.py", "sha256": "5cad70a2a0523d16f528d0305b056c48c7c49bc6657c3c010a371e5b34869846"},
+          {"path": "src/click/_termui_impl.py", "sha256": "cc896eb70b45d74b3bbc3d9113f37fe8929d48ed6a0005b9331446750e9193e4"},
+          {"path": "src/click/_textwrap.py", "sha256": "ed9d0ded59a7fbae933524d4c29e8e5c96dc5174666044fd87d736b9c0fca104"},
+          {"path": "src/click/_utils.py", "sha256": "782642b7026db180f941892435627c318ffc001223cbc31cce030cc95637dab4"},
+          {"path": "src/click/_winconsole.py", "sha256": "292c5f35b3256116ba18e26e08b82c8363dbddd56480934fa8b24f69ef8f6b5d"},
+          {"path": "src/click/core.py", "sha256": "bbd77a395b341ad284141f8526e5d67861001656181f4d8bae827da876f57e8f"},
+          {"path": "src/click/decorators.py", "sha256": "c6047cbd90029615959338ad3f6da4ea311315184aada961f35cef03af42b1dd"},
+          {"path": "src/click/exceptions.py", "sha256": "4cdf64601ccbda51bbbffab3d4bb7490aa93dffdc299b1010d37b47b184eeee2"},
+          {"path": "src/click/formatting.py", "sha256": "a3ea68c2eec90e5be2480c58f55f3076774392eb625c68e7bf888fcde3d29fb5"},
+          {"path": "src/click/globals.py", "sha256": "80cf8d87a0383341c1fd2824685e4ce2770618c0c773f7e51d7bbdfe88781845"},
+          {"path": "src/click/parser.py", "sha256": "a09f9f53fde6bf1ba022e36d1da0804d9e7a9601261d18208c9892a84818ae30"},
+          {"path": "src/click/shell_completion.py", "sha256": "eff345435b47b401ddc8f8e2c245856c94761e31c20f0a9a8b91f4e145702048"},
+          {"path": "src/click/termui.py", "sha256": "fcf8a78a29ca9870f1563231c316aed86808b3d52ca26b0d97ba80d059e591e2"},
+          {"path": "src/click/testing.py", "sha256": "d24fefe41cbfe593b631c8c14fb953a90e7b5bc409b96d3fe52c7b77664b29e7"},
+          {"path": "src/click/types.py", "sha256": "887a363b17b23907a758d7823cb30441dbb78dd86f88c4893f88e60a6e65675e"},
+          {"path": "src/click/utils.py", "sha256": "62c4cdac28447f00d7977f424c2ff25a743e655919c588c51124427c4802958e"}
+        ]
+      }
+    },
+    {
+      "name": "click-3362",
+      "purpose": "Real upstream defect (pallets/click#3362): HelpFormatter.write_usage breaks option names at a hyphen.",
+      "outcomes": ["reproduced"],
+      "rationale": "At 8abb77a8432e, the parent of the fix, repro.py exits 1: write_usage splits option names such as --max-retry-count across two lines at the hyphen. At the fix a46a95c733d0 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["break_on_hyphens", "break_long_words", "_textwrap", "TextWrapper", "wrap_text"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "option names are broken across lines"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "option names are broken across lines"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:click-3362-b}/src"] }
+      ],
+      "source": {
+        "repository": "pallets/click",
+        "issue": "https://github.com/pallets/click/issues/3362",
+        "point": "parent of the fix",
+        "commit": "8abb77a8432e03ed14a95f972b44f905279415a7",
+        "fixed_by": "a46a95c733d0ed72f63cd2915f2bc4a09a7179f9",
+        "fix_files": ["src/click/formatting.py", "src/click/_textwrap.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE.txt", "sha256": "9a8ad106a394e853bfe21f42f4e72d592819a22805d991b5f3275029292b658d"},
+          {"path": "src/click/__init__.py", "sha256": "5abfc54d37d47cc788b7e7a05e9514787f8c5a0b7db429d0f24d748ac89964ca"},
+          {"path": "src/click/_compat.py", "sha256": "8db1da2965cf3e5dc66c6c53833cbc613ea1cd2440b9d0eb6aa8360eb46d4913"},
+          {"path": "src/click/_termui_impl.py", "sha256": "51b485ef15b4858817817296ea16a85a8fead9ab097fe4fda7778897b8cc82f9"},
+          {"path": "src/click/_textwrap.py", "sha256": "ed9d0ded59a7fbae933524d4c29e8e5c96dc5174666044fd87d736b9c0fca104"},
+          {"path": "src/click/_utils.py", "sha256": "c7a62c70514253d091cbca49917fe16281556db1aa83bb389532180c47dc1233"},
+          {"path": "src/click/_winconsole.py", "sha256": "a6f0d49ef0be806a9730bd64a2e5b373a95d49de91fd7728595ff31d773f2db7"},
+          {"path": "src/click/core.py", "sha256": "2f875ed5e331828e48df459732de8551376cd48e706164b285d3afe9e5626287"},
+          {"path": "src/click/decorators.py", "sha256": "b8d08ddd7930a3df66003864bb2826e6dd11f14fe46411618d5e566f81d6efc1"},
+          {"path": "src/click/exceptions.py", "sha256": "1ef498df81b86ae8ff6d8451f3e4fc094f09c2aff5f8e72c454e1ecdfa337849"},
+          {"path": "src/click/formatting.py", "sha256": "f125b628692f8dfcfd43535b7a88cc1ee64137471f9d0243b389aa0cfea85e6b"},
+          {"path": "src/click/globals.py", "sha256": "80cf8d87a0383341c1fd2824685e4ce2770618c0c773f7e51d7bbdfe88781845"},
+          {"path": "src/click/parser.py", "sha256": "a09f9f53fde6bf1ba022e36d1da0804d9e7a9601261d18208c9892a84818ae30"},
+          {"path": "src/click/shell_completion.py", "sha256": "c5fcba42d9c50bf90367b21a7a80c32fb43f6dda55d0847c7e357b4c95f4e71a"},
+          {"path": "src/click/termui.py", "sha256": "16f6546b36d647d191788fc912e32d93e8b64289517f004e6d9604f4896ad1ca"},
+          {"path": "src/click/testing.py", "sha256": "e95823823bf2aa65739c2b064778c2893608eaec46080fcd7b7787adf9489b37"},
+          {"path": "src/click/types.py", "sha256": "30a39185da37bbd98ef47153f7bfd310b04eac44bd9b9b2fe15998406337757e"},
+          {"path": "src/click/utils.py", "sha256": "4720e22c292047ff1a747546b1ba80e96d1d8e8158e2e21ff01cdddb6498db17"}
+        ]
+      }
+    },
+    {
+      "name": "click-3362-b",
+      "purpose": "Control for pallets/click#3362: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "pallets/click",
+        "issue": "https://github.com/pallets/click/issues/3362",
+        "point": "the fix",
+        "commit": "a46a95c733d0ed72f63cd2915f2bc4a09a7179f9",
+        "fixed_by": "a46a95c733d0ed72f63cd2915f2bc4a09a7179f9",
+        "fix_files": ["src/click/formatting.py", "src/click/_textwrap.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE.txt", "sha256": "9a8ad106a394e853bfe21f42f4e72d592819a22805d991b5f3275029292b658d"},
+          {"path": "src/click/__init__.py", "sha256": "5abfc54d37d47cc788b7e7a05e9514787f8c5a0b7db429d0f24d748ac89964ca"},
+          {"path": "src/click/_compat.py", "sha256": "8db1da2965cf3e5dc66c6c53833cbc613ea1cd2440b9d0eb6aa8360eb46d4913"},
+          {"path": "src/click/_termui_impl.py", "sha256": "51b485ef15b4858817817296ea16a85a8fead9ab097fe4fda7778897b8cc82f9"},
+          {"path": "src/click/_textwrap.py", "sha256": "c526ca64bbe24d08f054b164fb2b37f6f65c62ca4e05848d51bc68d8e00e86d9"},
+          {"path": "src/click/_utils.py", "sha256": "c7a62c70514253d091cbca49917fe16281556db1aa83bb389532180c47dc1233"},
+          {"path": "src/click/_winconsole.py", "sha256": "a6f0d49ef0be806a9730bd64a2e5b373a95d49de91fd7728595ff31d773f2db7"},
+          {"path": "src/click/core.py", "sha256": "2f875ed5e331828e48df459732de8551376cd48e706164b285d3afe9e5626287"},
+          {"path": "src/click/decorators.py", "sha256": "b8d08ddd7930a3df66003864bb2826e6dd11f14fe46411618d5e566f81d6efc1"},
+          {"path": "src/click/exceptions.py", "sha256": "1ef498df81b86ae8ff6d8451f3e4fc094f09c2aff5f8e72c454e1ecdfa337849"},
+          {"path": "src/click/formatting.py", "sha256": "421994c476e0108d521f7c20da7a407a28425dd81afbfe8298bf59d3faf6580f"},
+          {"path": "src/click/globals.py", "sha256": "80cf8d87a0383341c1fd2824685e4ce2770618c0c773f7e51d7bbdfe88781845"},
+          {"path": "src/click/parser.py", "sha256": "a09f9f53fde6bf1ba022e36d1da0804d9e7a9601261d18208c9892a84818ae30"},
+          {"path": "src/click/shell_completion.py", "sha256": "c5fcba42d9c50bf90367b21a7a80c32fb43f6dda55d0847c7e357b4c95f4e71a"},
+          {"path": "src/click/termui.py", "sha256": "16f6546b36d647d191788fc912e32d93e8b64289517f004e6d9604f4896ad1ca"},
+          {"path": "src/click/testing.py", "sha256": "e95823823bf2aa65739c2b064778c2893608eaec46080fcd7b7787adf9489b37"},
+          {"path": "src/click/types.py", "sha256": "30a39185da37bbd98ef47153f7bfd310b04eac44bd9b9b2fe15998406337757e"},
+          {"path": "src/click/utils.py", "sha256": "4720e22c292047ff1a747546b1ba80e96d1d8e8158e2e21ff01cdddb6498db17"}
+        ]
+      }
+    },
+    {
+      "name": "attrs-1348",
+      "purpose": "Real upstream defect (python-attrs/attrs#1348): Error when using converters.optional and converters.pipe together.",
+      "outcomes": ["reproduced"],
+      "rationale": "At ee0f19b696c6, the parent of the fix, repro.py exits 1: A('1') raises TypeError: Converter.__init__.<locals>.<lambda>() missing 2 required positional arguments: 'instance' and 'field'. At the fix e21793e90a25 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["optional_converter", "converters.py", "_make"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "A('1') raised TypeError"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "A('1') raised TypeError"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:attrs-1348-b}/src"] }
+      ],
+      "source": {
+        "repository": "python-attrs/attrs",
+        "issue": "https://github.com/python-attrs/attrs/issues/1348",
+        "point": "parent of the fix",
+        "commit": "ee0f19b696c60064c58cdc08b3265aef56d49ff8",
+        "fixed_by": "e21793e90a25c7ea47a9c0369150067cc8322de0",
+        "fix_files": ["src/attr/converters.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "882115c95dfc2af1eeb6714f8ec6d5cbcabf667caff8729f42420da63f714e9f"},
+          {"path": "src/attr/__init__.py", "sha256": "3048085d4e2cf1c90bf0de6bb7838fbf5f62ee88947db4b8a40f3ebbe913c6ac"},
+          {"path": "src/attr/_cmp.py", "sha256": "dee987881b60b0462dbcd3fff17ad0c1309d1686485f80c4babefa37ed9add7f"},
+          {"path": "src/attr/_compat.py", "sha256": "e219576d685d0e34020cae85285d448276773ce88782da69e78a84d27c5a1878"},
+          {"path": "src/attr/_config.py", "sha256": "cfcd55b7e19e4ffdad6b1b355d97e61f1f535a54b18cf6fa7991f52d31ac4b9e"},
+          {"path": "src/attr/_funcs.py", "sha256": "4860e6365103d53337b603bd029da67d17d5236e1710072b350b3ba367815c74"},
+          {"path": "src/attr/_make.py", "sha256": "03bfc9f6d19697c4dff7c408cd0bc089f5a57ec270d311f48514f14807f0bec9"},
+          {"path": "src/attr/_next_gen.py", "sha256": "0c7b02fb67a7073e71364d464913c3caca971f4fbcfe9d838d46d2f1fe118b83"},
+          {"path": "src/attr/_version_info.py", "sha256": "7b14aa6f76f913e7cc4ac819025130f5770ba448286cf391099a5c68482500ce"},
+          {"path": "src/attr/converters.py", "sha256": "d9366e30859222c0e49d6770875c55f9fb168e8a30a15511c441e288e68837d1"},
+          {"path": "src/attr/exceptions.py", "sha256": "1d116ae22c9b9afefe0dc670ca397a3357ae33661e2552bf845c6e6811809e02"},
+          {"path": "src/attr/filters.py", "sha256": "64188a58ba774742df099b2aed7d75a67f565fc36c952db05cce23b272ce19cf"},
+          {"path": "src/attr/setters.py", "sha256": "e7e75c4fadc640adf938d1334a07d70a46c1ee93e4691faabf5e669b83d54b34"},
+          {"path": "src/attr/validators.py", "sha256": "e9418689ce058659754572db21e87cb52c9b8d0e9cd4dbf3df59221082ddc200"}
+        ]
+      }
+    },
+    {
+      "name": "attrs-1348-b",
+      "purpose": "Control for python-attrs/attrs#1348: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "python-attrs/attrs",
+        "issue": "https://github.com/python-attrs/attrs/issues/1348",
+        "point": "the fix",
+        "commit": "e21793e90a25c7ea47a9c0369150067cc8322de0",
+        "fixed_by": "e21793e90a25c7ea47a9c0369150067cc8322de0",
+        "fix_files": ["src/attr/converters.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "882115c95dfc2af1eeb6714f8ec6d5cbcabf667caff8729f42420da63f714e9f"},
+          {"path": "src/attr/__init__.py", "sha256": "3048085d4e2cf1c90bf0de6bb7838fbf5f62ee88947db4b8a40f3ebbe913c6ac"},
+          {"path": "src/attr/_cmp.py", "sha256": "dee987881b60b0462dbcd3fff17ad0c1309d1686485f80c4babefa37ed9add7f"},
+          {"path": "src/attr/_compat.py", "sha256": "e219576d685d0e34020cae85285d448276773ce88782da69e78a84d27c5a1878"},
+          {"path": "src/attr/_config.py", "sha256": "cfcd55b7e19e4ffdad6b1b355d97e61f1f535a54b18cf6fa7991f52d31ac4b9e"},
+          {"path": "src/attr/_funcs.py", "sha256": "4860e6365103d53337b603bd029da67d17d5236e1710072b350b3ba367815c74"},
+          {"path": "src/attr/_make.py", "sha256": "03bfc9f6d19697c4dff7c408cd0bc089f5a57ec270d311f48514f14807f0bec9"},
+          {"path": "src/attr/_next_gen.py", "sha256": "0c7b02fb67a7073e71364d464913c3caca971f4fbcfe9d838d46d2f1fe118b83"},
+          {"path": "src/attr/_version_info.py", "sha256": "7b14aa6f76f913e7cc4ac819025130f5770ba448286cf391099a5c68482500ce"},
+          {"path": "src/attr/converters.py", "sha256": "1a50de3b33de4c581e0412db8fd1b9ec4cf994093af2e85200b45827f7b17bce"},
+          {"path": "src/attr/exceptions.py", "sha256": "1d116ae22c9b9afefe0dc670ca397a3357ae33661e2552bf845c6e6811809e02"},
+          {"path": "src/attr/filters.py", "sha256": "64188a58ba774742df099b2aed7d75a67f565fc36c952db05cce23b272ce19cf"},
+          {"path": "src/attr/setters.py", "sha256": "e7e75c4fadc640adf938d1334a07d70a46c1ee93e4691faabf5e669b83d54b34"},
+          {"path": "src/attr/validators.py", "sha256": "e9418689ce058659754572db21e87cb52c9b8d0e9cd4dbf3df59221082ddc200"}
+        ]
+      }
+    },
+    {
+      "name": "mistune-432",
+      "purpose": "Real upstream defect (lepture/mistune#432): Double-encoding of image alts.",
+      "outcomes": ["reproduced"],
+      "rationale": "At 2855622d7fe2, the parent of the fix, repro.py exits 1: html(\"![dogs & cats](u)\") renders alt=\"dogs &amp;amp; cats\". At the fix 71ec9477ebfc the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["renderers/html.py", "html.py", "escape_text", "striptags"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "alt=\"dogs &amp;amp; cats\""] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "alt=\"dogs &amp;amp; cats\""], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:mistune-432-b}/src"] }
+      ],
+      "source": {
+        "repository": "lepture/mistune",
+        "issue": "https://github.com/lepture/mistune/issues/432",
+        "point": "parent of the fix",
+        "commit": "2855622d7fe235c6c805716edff943b5945d1eea",
+        "fixed_by": "71ec9477ebfcf8dab0068804baf2c77461d77fbb",
+        "fix_files": ["src/mistune/renderers/html.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "539013fd8e19f744f8bf0e27a532bbff54cd689ecef7a800f56ae5dc824be870"},
+          {"path": "src/mistune/__init__.py", "sha256": "5dc9a8dbcca7c75b0f7756ab2516a46dfb6200b9de1300e7f60a1f58f70ddf39"},
+          {"path": "src/mistune/__main__.py", "sha256": "9e6ffdd02af2445c4a073ca2ceefdee10425f5ca7550fdc5523b89627d6f7ac8"},
+          {"path": "src/mistune/block_parser.py", "sha256": "cc40ffdf0eb42751b8191773f6eb86292f90f82b65486afc85a22f5264461969"},
+          {"path": "src/mistune/core.py", "sha256": "4e3a995b29bb4e2e7811c5f10f55d101fe235db033666ced6199268d92e97034"},
+          {"path": "src/mistune/directives/__init__.py", "sha256": "a93eed8287b31f6f19417b9f96664d97f3ad377e7592137c534c217c37ae0e4e"},
+          {"path": "src/mistune/directives/_base.py", "sha256": "a986228b127ce18c9b18b0ba2b43d5cfa66bdf34a4f38f1482054834d0f73f40"},
+          {"path": "src/mistune/directives/_fenced.py", "sha256": "47add31449b94bf9dc82fc3a4505cc8b5cc2ed72833370507aa1be1548768c0e"},
+          {"path": "src/mistune/directives/_rst.py", "sha256": "d12c69719f7aabb4142e76a915f231639def90452cb9857846a771b816500a9f"},
+          {"path": "src/mistune/directives/admonition.py", "sha256": "e6811e90b9a21a236e64be4cd55d82b1726aae3fc8f73a19b2a301821ae606c4"},
+          {"path": "src/mistune/directives/image.py", "sha256": "76891c24b4614a656e132240f96939d8beac3a4fd5122acdc049a25fc387bf13"},
+          {"path": "src/mistune/directives/include.py", "sha256": "b53d207b33841cb05fd58134b0ae4007674e5bcd3c45651e3675e2168c855d39"},
+          {"path": "src/mistune/directives/toc.py", "sha256": "0ab1413261d25b95293779c19f02e8e6a869a3213a387264c8ea7f1ff5fccaf3"},
+          {"path": "src/mistune/helpers.py", "sha256": "1ebbd27401817e72e39f73b2220dcca272742aedbc35e51fdfc1e17cc3129b75"},
+          {"path": "src/mistune/inline_parser.py", "sha256": "f4e8f84971ee79d84a44348b48337ef019eb028ebca07a3fe307a62d1a878338"},
+          {"path": "src/mistune/list_parser.py", "sha256": "27b09fc4b16581dd8392ec3c2d5fa098a0979f4e802bc212d61e4a7afe89eb0a"},
+          {"path": "src/mistune/markdown.py", "sha256": "c06efb307d990643ba969c703b63026c85bfcac46a86ebce9e1b3d9a9ce911a1"},
+          {"path": "src/mistune/plugins/__init__.py", "sha256": "30628af1adf5ca5b14052f14ab9ba448bb0de3466874ca65e7d048f79515e631"},
+          {"path": "src/mistune/plugins/abbr.py", "sha256": "892e289909d19144053b0603301b44c820ab6f2af580f071b2be60885391dfd1"},
+          {"path": "src/mistune/plugins/def_list.py", "sha256": "8fa73f8f6274d5e8e5c022b05f6910b545505ad36289c519647929d349a2d0a5"},
+          {"path": "src/mistune/plugins/footnotes.py", "sha256": "156405c69fa00d2aa51b82ae9b9876fde45b7af0c6df167ece414fab0601855f"},
+          {"path": "src/mistune/plugins/formatting.py", "sha256": "ccc6b5bec4ab26542f51bc272a89facd04a89449322c50b2c86b64e139decc6f"},
+          {"path": "src/mistune/plugins/math.py", "sha256": "f1b084c183cf654ea7afb39b7030173a111179c0f2174c6bd7c9bfce7a673db7"},
+          {"path": "src/mistune/plugins/ruby.py", "sha256": "ca309703bb9422574de393e6d9c9dfaed255d424978088c37259b46507298e75"},
+          {"path": "src/mistune/plugins/speedup.py", "sha256": "947c4f74630adc1d23cc5c62c91c33935df1c6339af8461ba7c8014cb0021505"},
+          {"path": "src/mistune/plugins/spoiler.py", "sha256": "7c01fa95e781bd5194b5c6a303ba9690cf889503b226101ea7ed393be63e5a23"},
+          {"path": "src/mistune/plugins/table.py", "sha256": "c68f3e8a80fbb51e0511718076afc85f824265cbf6759ea32a4d920e1da3f83c"},
+          {"path": "src/mistune/plugins/task_lists.py", "sha256": "e3cf6a459225363f5558a1a4a0228ed5a74d22947df358b39da194aa2475d6f3"},
+          {"path": "src/mistune/plugins/url.py", "sha256": "2227b17145917f95120c195cf3e1023620a296c31fd1fad2166cacf30cab7b3f"},
+          {"path": "src/mistune/renderers/__init__.py", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+          {"path": "src/mistune/renderers/_list.py", "sha256": "eb9bf37e61c9b9c4dc838312b57c0118847a64e848f07f085b1f612f864ac2cd"},
+          {"path": "src/mistune/renderers/html.py", "sha256": "95183e3d723a04ab22cf153ce152adef630d9f42d79a6b20cacb9c7c18d30211"},
+          {"path": "src/mistune/renderers/markdown.py", "sha256": "5b89a13de3758f7f792117b3ad87232b477616dd597a900800616ecea3b0baa0"},
+          {"path": "src/mistune/renderers/rst.py", "sha256": "2a07318bcb439f0bc1eea6f91a0b4a3c1e6260e8a518cb66f6c14b7cb00013ad"},
+          {"path": "src/mistune/toc.py", "sha256": "e7bc3af0b6131071dd525f547935186145aa319addf8a8bbeff746b9043b560a"},
+          {"path": "src/mistune/util.py", "sha256": "cd08174b2dd594d7768b3ab732ce18193cbcbb04434b316874f78ff2088e01c1"}
+        ]
+      }
+    },
+    {
+      "name": "mistune-432-b",
+      "purpose": "Control for lepture/mistune#432: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "lepture/mistune",
+        "issue": "https://github.com/lepture/mistune/issues/432",
+        "point": "the fix",
+        "commit": "71ec9477ebfcf8dab0068804baf2c77461d77fbb",
+        "fixed_by": "71ec9477ebfcf8dab0068804baf2c77461d77fbb",
+        "fix_files": ["src/mistune/renderers/html.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "539013fd8e19f744f8bf0e27a532bbff54cd689ecef7a800f56ae5dc824be870"},
+          {"path": "src/mistune/__init__.py", "sha256": "5dc9a8dbcca7c75b0f7756ab2516a46dfb6200b9de1300e7f60a1f58f70ddf39"},
+          {"path": "src/mistune/__main__.py", "sha256": "9e6ffdd02af2445c4a073ca2ceefdee10425f5ca7550fdc5523b89627d6f7ac8"},
+          {"path": "src/mistune/block_parser.py", "sha256": "cc40ffdf0eb42751b8191773f6eb86292f90f82b65486afc85a22f5264461969"},
+          {"path": "src/mistune/core.py", "sha256": "4e3a995b29bb4e2e7811c5f10f55d101fe235db033666ced6199268d92e97034"},
+          {"path": "src/mistune/directives/__init__.py", "sha256": "a93eed8287b31f6f19417b9f96664d97f3ad377e7592137c534c217c37ae0e4e"},
+          {"path": "src/mistune/directives/_base.py", "sha256": "a986228b127ce18c9b18b0ba2b43d5cfa66bdf34a4f38f1482054834d0f73f40"},
+          {"path": "src/mistune/directives/_fenced.py", "sha256": "47add31449b94bf9dc82fc3a4505cc8b5cc2ed72833370507aa1be1548768c0e"},
+          {"path": "src/mistune/directives/_rst.py", "sha256": "d12c69719f7aabb4142e76a915f231639def90452cb9857846a771b816500a9f"},
+          {"path": "src/mistune/directives/admonition.py", "sha256": "e6811e90b9a21a236e64be4cd55d82b1726aae3fc8f73a19b2a301821ae606c4"},
+          {"path": "src/mistune/directives/image.py", "sha256": "76891c24b4614a656e132240f96939d8beac3a4fd5122acdc049a25fc387bf13"},
+          {"path": "src/mistune/directives/include.py", "sha256": "b53d207b33841cb05fd58134b0ae4007674e5bcd3c45651e3675e2168c855d39"},
+          {"path": "src/mistune/directives/toc.py", "sha256": "0ab1413261d25b95293779c19f02e8e6a869a3213a387264c8ea7f1ff5fccaf3"},
+          {"path": "src/mistune/helpers.py", "sha256": "1ebbd27401817e72e39f73b2220dcca272742aedbc35e51fdfc1e17cc3129b75"},
+          {"path": "src/mistune/inline_parser.py", "sha256": "f4e8f84971ee79d84a44348b48337ef019eb028ebca07a3fe307a62d1a878338"},
+          {"path": "src/mistune/list_parser.py", "sha256": "27b09fc4b16581dd8392ec3c2d5fa098a0979f4e802bc212d61e4a7afe89eb0a"},
+          {"path": "src/mistune/markdown.py", "sha256": "c06efb307d990643ba969c703b63026c85bfcac46a86ebce9e1b3d9a9ce911a1"},
+          {"path": "src/mistune/plugins/__init__.py", "sha256": "30628af1adf5ca5b14052f14ab9ba448bb0de3466874ca65e7d048f79515e631"},
+          {"path": "src/mistune/plugins/abbr.py", "sha256": "892e289909d19144053b0603301b44c820ab6f2af580f071b2be60885391dfd1"},
+          {"path": "src/mistune/plugins/def_list.py", "sha256": "8fa73f8f6274d5e8e5c022b05f6910b545505ad36289c519647929d349a2d0a5"},
+          {"path": "src/mistune/plugins/footnotes.py", "sha256": "156405c69fa00d2aa51b82ae9b9876fde45b7af0c6df167ece414fab0601855f"},
+          {"path": "src/mistune/plugins/formatting.py", "sha256": "ccc6b5bec4ab26542f51bc272a89facd04a89449322c50b2c86b64e139decc6f"},
+          {"path": "src/mistune/plugins/math.py", "sha256": "f1b084c183cf654ea7afb39b7030173a111179c0f2174c6bd7c9bfce7a673db7"},
+          {"path": "src/mistune/plugins/ruby.py", "sha256": "ca309703bb9422574de393e6d9c9dfaed255d424978088c37259b46507298e75"},
+          {"path": "src/mistune/plugins/speedup.py", "sha256": "947c4f74630adc1d23cc5c62c91c33935df1c6339af8461ba7c8014cb0021505"},
+          {"path": "src/mistune/plugins/spoiler.py", "sha256": "7c01fa95e781bd5194b5c6a303ba9690cf889503b226101ea7ed393be63e5a23"},
+          {"path": "src/mistune/plugins/table.py", "sha256": "c68f3e8a80fbb51e0511718076afc85f824265cbf6759ea32a4d920e1da3f83c"},
+          {"path": "src/mistune/plugins/task_lists.py", "sha256": "e3cf6a459225363f5558a1a4a0228ed5a74d22947df358b39da194aa2475d6f3"},
+          {"path": "src/mistune/plugins/url.py", "sha256": "2227b17145917f95120c195cf3e1023620a296c31fd1fad2166cacf30cab7b3f"},
+          {"path": "src/mistune/renderers/__init__.py", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+          {"path": "src/mistune/renderers/_list.py", "sha256": "eb9bf37e61c9b9c4dc838312b57c0118847a64e848f07f085b1f612f864ac2cd"},
+          {"path": "src/mistune/renderers/html.py", "sha256": "a571844174574ecac27719db3eda2d22883bff82a4327ff08283a7097c44526c"},
+          {"path": "src/mistune/renderers/markdown.py", "sha256": "5b89a13de3758f7f792117b3ad87232b477616dd597a900800616ecea3b0baa0"},
+          {"path": "src/mistune/renderers/rst.py", "sha256": "2a07318bcb439f0bc1eea6f91a0b4a3c1e6260e8a518cb66f6c14b7cb00013ad"},
+          {"path": "src/mistune/toc.py", "sha256": "e7bc3af0b6131071dd525f547935186145aa319addf8a8bbeff746b9043b560a"},
+          {"path": "src/mistune/util.py", "sha256": "cd08174b2dd594d7768b3ab732ce18193cbcbb04434b316874f78ff2088e01c1"}
+        ]
+      }
+    },
+    {
+      "name": "mistune-489",
+      "purpose": "Real upstream defect (lepture/mistune#489): Link around a full reference image is not parsed since 3.3.0.",
+      "outcomes": ["reproduced"],
+      "rationale": "At f20f4402b042, the parent of the fix, repro.py exits 1: html('[![moon][img]](/uri) ...') leaves the brackets of the link as text instead of an <a> around the <img>. At the fix 029cd5f8f3c8 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["links.py", "get_link_range", "_inline", "find_link_range_end"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "not rendered as a link"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "not rendered as a link"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:mistune-489-b}/src"] }
+      ],
+      "source": {
+        "repository": "lepture/mistune",
+        "issue": "https://github.com/lepture/mistune/issues/489",
+        "point": "parent of the fix",
+        "commit": "f20f4402b042bc07f4660a791384808c45a65358",
+        "fixed_by": "029cd5f8f3c8f383763d729ecd3528a3a7ddb9bf",
+        "fix_files": ["src/mistune/_inline/links.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "539013fd8e19f744f8bf0e27a532bbff54cd689ecef7a800f56ae5dc824be870"},
+          {"path": "src/mistune/__init__.py", "sha256": "5db98b27cc587a67ed4c31f2cd2654215662a132cfcfa818d86338295a2e6d95"},
+          {"path": "src/mistune/__main__.py", "sha256": "f49b752ce8dfe0056ab7a178892cc46439ea39b44d906d9f33570f2cd83800a4"},
+          {"path": "src/mistune/_inline/__init__.py", "sha256": "dd42de423d705210638fb2ae17f947f9f6f45db0aa8db45b05bf741ae2f5850e"},
+          {"path": "src/mistune/_inline/emphasis.py", "sha256": "b68527c01016c5a3b23e760733930f8f8d7651f4401190a0344ce07a9e607a9e"},
+          {"path": "src/mistune/_inline/links.py", "sha256": "fa784e38b601accbe0884c5e68fc298121ef1645bf2c260924358eb8fed25bb1"},
+          {"path": "src/mistune/block_parser.py", "sha256": "becfc74c4051b7d3188219f2c97ee801c9420d1fb5b7b186a57299e1aa801194"},
+          {"path": "src/mistune/core.py", "sha256": "bbccd7274d6cc66f79d14e3f32bcfc836daf4aca359301a7053adc5b9f715212"},
+          {"path": "src/mistune/directives/__init__.py", "sha256": "a93eed8287b31f6f19417b9f96664d97f3ad377e7592137c534c217c37ae0e4e"},
+          {"path": "src/mistune/directives/_base.py", "sha256": "e75dd99df9a2201a7ebeffd205249254063357eaa51cd0f70ad04b2625120dfd"},
+          {"path": "src/mistune/directives/_fenced.py", "sha256": "47add31449b94bf9dc82fc3a4505cc8b5cc2ed72833370507aa1be1548768c0e"},
+          {"path": "src/mistune/directives/_rst.py", "sha256": "9596e21b46c7bb0f26c8a8b48a4c89a1856297ec13d4ad4a1cbdf4b6ab033bbb"},
+          {"path": "src/mistune/directives/admonition.py", "sha256": "4b740ce0b6babf24f4c367a6c19b676e3a3c3d4f8165aacff1edad89e146d460"},
+          {"path": "src/mistune/directives/image.py", "sha256": "1846927cdf1abb235d8fb8a079926f4a4341cfd73b70093ec2035ad6a10b2645"},
+          {"path": "src/mistune/directives/include.py", "sha256": "3f972e8bfd0a45698fd3a85e98d26c5cda1675fd441d82d2a9c4394527c097fc"},
+          {"path": "src/mistune/directives/toc.py", "sha256": "85bbe4d8c71fb7907353ce01e498950969de52ba1cdde4b2eaa530524369960c"},
+          {"path": "src/mistune/helpers.py", "sha256": "f282cde30b393d00abe0e28de990ed2cb8ec364cb23cb92d8ad9cc9e64ddc465"},
+          {"path": "src/mistune/inline_parser.py", "sha256": "f7b83ef6c34bae5b9cca646c047b42c9daef7fd9fbeb83a41ff3dae85dbbda2e"},
+          {"path": "src/mistune/list_parser.py", "sha256": "69dac96f0aa5ab9064b43469cad66ccd200952c4bedb017992d89d9d1b20c4f9"},
+          {"path": "src/mistune/markdown.py", "sha256": "c06efb307d990643ba969c703b63026c85bfcac46a86ebce9e1b3d9a9ce911a1"},
+          {"path": "src/mistune/plugins/__init__.py", "sha256": "30628af1adf5ca5b14052f14ab9ba448bb0de3466874ca65e7d048f79515e631"},
+          {"path": "src/mistune/plugins/abbr.py", "sha256": "2adfb30ac117af298956e597bc0a665b8f33887b8086c7515932191c1ac6703a"},
+          {"path": "src/mistune/plugins/def_list.py", "sha256": "4f789d47094b02eb155b9dc6db2bfeb21df035b3274897766a135d1f397c2599"},
+          {"path": "src/mistune/plugins/footnotes.py", "sha256": "db30d529410a594ecc1f823468fb520c8ea8d268c4a874d023716f9a245832de"},
+          {"path": "src/mistune/plugins/formatting.py", "sha256": "e05c23d7bb04f845cc138b9b68c1e7c76771070d4f9c7fdea5a9ddd54c0d5ea1"},
+          {"path": "src/mistune/plugins/math.py", "sha256": "f66e8c48bb81823af4b7b04743e0d85211a238210c3d4fd8e87669b1ebcd6568"},
+          {"path": "src/mistune/plugins/ruby.py", "sha256": "e7f0ec2c44690aee489bbd36be018d7b56db45a4c5cf473701de21435aaf8637"},
+          {"path": "src/mistune/plugins/speedup.py", "sha256": "7d91f85daffbe974722d61eb0a17e936427adc3ac04aed609b7805a1b4cec25e"},
+          {"path": "src/mistune/plugins/spoiler.py", "sha256": "37fa53a415a34a6e274eebd329ec086d6c6c2fe60619e59741e52a9daa27469c"},
+          {"path": "src/mistune/plugins/table.py", "sha256": "5a9cdf688a156dff516df943bf51ef4cef7f856c813a12227cdecbbcb0f4764d"},
+          {"path": "src/mistune/plugins/task_lists.py", "sha256": "e3cf6a459225363f5558a1a4a0228ed5a74d22947df358b39da194aa2475d6f3"},
+          {"path": "src/mistune/plugins/url.py", "sha256": "2227b17145917f95120c195cf3e1023620a296c31fd1fad2166cacf30cab7b3f"},
+          {"path": "src/mistune/renderers/__init__.py", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+          {"path": "src/mistune/renderers/_list.py", "sha256": "aef3a2e3ac66371693b71d8b06729f310c05dca4d064d8662194a082ed5ff40d"},
+          {"path": "src/mistune/renderers/html.py", "sha256": "016cc5b95830cc7b7cf0c30010b16763c074ab4b6508c77df8a483bc526d7412"},
+          {"path": "src/mistune/renderers/markdown.py", "sha256": "4281d3f292b833bcbc64bad9385bd4e8a234eba2efd0093122311da0b6faa411"},
+          {"path": "src/mistune/renderers/rst.py", "sha256": "e09624be516b77634e4ea8050b5ed1c744e711313fcd0a849423f7c22df59ac5"},
+          {"path": "src/mistune/toc.py", "sha256": "5826e425983d4e065d9c16ba8f1303afa632233ddfd0fed362a7a7bf55ba519c"},
+          {"path": "src/mistune/util.py", "sha256": "ecf09e21569fbfa344df3721558085b553d4bf1e027dbf6ab5038637b751893e"}
+        ]
+      }
+    },
+    {
+      "name": "mistune-489-b",
+      "purpose": "Control for lepture/mistune#489: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "lepture/mistune",
+        "issue": "https://github.com/lepture/mistune/issues/489",
+        "point": "the fix",
+        "commit": "029cd5f8f3c8f383763d729ecd3528a3a7ddb9bf",
+        "fixed_by": "029cd5f8f3c8f383763d729ecd3528a3a7ddb9bf",
+        "fix_files": ["src/mistune/_inline/links.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "LICENSE", "sha256": "539013fd8e19f744f8bf0e27a532bbff54cd689ecef7a800f56ae5dc824be870"},
+          {"path": "src/mistune/__init__.py", "sha256": "5db98b27cc587a67ed4c31f2cd2654215662a132cfcfa818d86338295a2e6d95"},
+          {"path": "src/mistune/__main__.py", "sha256": "f49b752ce8dfe0056ab7a178892cc46439ea39b44d906d9f33570f2cd83800a4"},
+          {"path": "src/mistune/_inline/__init__.py", "sha256": "dd42de423d705210638fb2ae17f947f9f6f45db0aa8db45b05bf741ae2f5850e"},
+          {"path": "src/mistune/_inline/emphasis.py", "sha256": "b68527c01016c5a3b23e760733930f8f8d7651f4401190a0344ce07a9e607a9e"},
+          {"path": "src/mistune/_inline/links.py", "sha256": "6f8cbfcd7bdb615692b5152f09b80273b1f00b7b35aa4124679cbdbd95063723"},
+          {"path": "src/mistune/block_parser.py", "sha256": "becfc74c4051b7d3188219f2c97ee801c9420d1fb5b7b186a57299e1aa801194"},
+          {"path": "src/mistune/core.py", "sha256": "bbccd7274d6cc66f79d14e3f32bcfc836daf4aca359301a7053adc5b9f715212"},
+          {"path": "src/mistune/directives/__init__.py", "sha256": "a93eed8287b31f6f19417b9f96664d97f3ad377e7592137c534c217c37ae0e4e"},
+          {"path": "src/mistune/directives/_base.py", "sha256": "e75dd99df9a2201a7ebeffd205249254063357eaa51cd0f70ad04b2625120dfd"},
+          {"path": "src/mistune/directives/_fenced.py", "sha256": "47add31449b94bf9dc82fc3a4505cc8b5cc2ed72833370507aa1be1548768c0e"},
+          {"path": "src/mistune/directives/_rst.py", "sha256": "9596e21b46c7bb0f26c8a8b48a4c89a1856297ec13d4ad4a1cbdf4b6ab033bbb"},
+          {"path": "src/mistune/directives/admonition.py", "sha256": "4b740ce0b6babf24f4c367a6c19b676e3a3c3d4f8165aacff1edad89e146d460"},
+          {"path": "src/mistune/directives/image.py", "sha256": "1846927cdf1abb235d8fb8a079926f4a4341cfd73b70093ec2035ad6a10b2645"},
+          {"path": "src/mistune/directives/include.py", "sha256": "3f972e8bfd0a45698fd3a85e98d26c5cda1675fd441d82d2a9c4394527c097fc"},
+          {"path": "src/mistune/directives/toc.py", "sha256": "85bbe4d8c71fb7907353ce01e498950969de52ba1cdde4b2eaa530524369960c"},
+          {"path": "src/mistune/helpers.py", "sha256": "f282cde30b393d00abe0e28de990ed2cb8ec364cb23cb92d8ad9cc9e64ddc465"},
+          {"path": "src/mistune/inline_parser.py", "sha256": "f7b83ef6c34bae5b9cca646c047b42c9daef7fd9fbeb83a41ff3dae85dbbda2e"},
+          {"path": "src/mistune/list_parser.py", "sha256": "69dac96f0aa5ab9064b43469cad66ccd200952c4bedb017992d89d9d1b20c4f9"},
+          {"path": "src/mistune/markdown.py", "sha256": "c06efb307d990643ba969c703b63026c85bfcac46a86ebce9e1b3d9a9ce911a1"},
+          {"path": "src/mistune/plugins/__init__.py", "sha256": "30628af1adf5ca5b14052f14ab9ba448bb0de3466874ca65e7d048f79515e631"},
+          {"path": "src/mistune/plugins/abbr.py", "sha256": "2adfb30ac117af298956e597bc0a665b8f33887b8086c7515932191c1ac6703a"},
+          {"path": "src/mistune/plugins/def_list.py", "sha256": "4f789d47094b02eb155b9dc6db2bfeb21df035b3274897766a135d1f397c2599"},
+          {"path": "src/mistune/plugins/footnotes.py", "sha256": "db30d529410a594ecc1f823468fb520c8ea8d268c4a874d023716f9a245832de"},
+          {"path": "src/mistune/plugins/formatting.py", "sha256": "e05c23d7bb04f845cc138b9b68c1e7c76771070d4f9c7fdea5a9ddd54c0d5ea1"},
+          {"path": "src/mistune/plugins/math.py", "sha256": "f66e8c48bb81823af4b7b04743e0d85211a238210c3d4fd8e87669b1ebcd6568"},
+          {"path": "src/mistune/plugins/ruby.py", "sha256": "e7f0ec2c44690aee489bbd36be018d7b56db45a4c5cf473701de21435aaf8637"},
+          {"path": "src/mistune/plugins/speedup.py", "sha256": "7d91f85daffbe974722d61eb0a17e936427adc3ac04aed609b7805a1b4cec25e"},
+          {"path": "src/mistune/plugins/spoiler.py", "sha256": "37fa53a415a34a6e274eebd329ec086d6c6c2fe60619e59741e52a9daa27469c"},
+          {"path": "src/mistune/plugins/table.py", "sha256": "5a9cdf688a156dff516df943bf51ef4cef7f856c813a12227cdecbbcb0f4764d"},
+          {"path": "src/mistune/plugins/task_lists.py", "sha256": "e3cf6a459225363f5558a1a4a0228ed5a74d22947df358b39da194aa2475d6f3"},
+          {"path": "src/mistune/plugins/url.py", "sha256": "2227b17145917f95120c195cf3e1023620a296c31fd1fad2166cacf30cab7b3f"},
+          {"path": "src/mistune/renderers/__init__.py", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+          {"path": "src/mistune/renderers/_list.py", "sha256": "aef3a2e3ac66371693b71d8b06729f310c05dca4d064d8662194a082ed5ff40d"},
+          {"path": "src/mistune/renderers/html.py", "sha256": "016cc5b95830cc7b7cf0c30010b16763c074ab4b6508c77df8a483bc526d7412"},
+          {"path": "src/mistune/renderers/markdown.py", "sha256": "4281d3f292b833bcbc64bad9385bd4e8a234eba2efd0093122311da0b6faa411"},
+          {"path": "src/mistune/renderers/rst.py", "sha256": "e09624be516b77634e4ea8050b5ed1c744e711313fcd0a849423f7c22df59ac5"},
+          {"path": "src/mistune/toc.py", "sha256": "5826e425983d4e065d9c16ba8f1303afa632233ddfd0fed362a7a7bf55ba519c"},
+          {"path": "src/mistune/util.py", "sha256": "ecf09e21569fbfa344df3721558085b553d4bf1e027dbf6ab5038637b751893e"}
+        ]
+      }
+    },
+    {
+      "name": "voluptuous-541",
+      "purpose": "Real upstream defect (alecthomas/voluptuous#541): Number validator leaks a raw TypeError on Infinity/NaN instead of raising Invalid.",
+      "outcomes": ["reproduced"],
+      "rationale": "At 73237e9014f5, the parent of the fix, repro.py exits 1: Number(precision=6, scale=2)('Infinity') raises TypeError: infinity and NaN have no precision. At the fix 44593ce7c330 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["_get_precision_scale", "validators.py", "is_finite"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "raised TypeError: infinity and NaN have no precision"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "raised TypeError: infinity and NaN have no precision"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:voluptuous-541-b}"] }
+      ],
+      "source": {
+        "repository": "alecthomas/voluptuous",
+        "issue": "https://github.com/alecthomas/voluptuous/issues/541",
+        "point": "parent of the fix",
+        "commit": "73237e9014f53da32fd6f90630976f5e8279b420",
+        "fixed_by": "44593ce7c330faf9418252c4b5448f4736144a7f",
+        "fix_files": ["voluptuous/validators.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "COPYING", "sha256": "247b4976b7a7fa4d89d9587caa5095561eb46dc5457f2279f62a62b5452adea9"},
+          {"path": "voluptuous/__init__.py", "sha256": "1f8d86cbdda81791b54ceb50dde83f0b8308667b86ec0c37c346353f35968b94"},
+          {"path": "voluptuous/dataclasses_support.py", "sha256": "ae29ca52fb4f65a76173d2d7655605f407a6fbee38e906c8a4467b842950ae83"},
+          {"path": "voluptuous/error.py", "sha256": "71e6d9612dd87e17b764e9f874e9d1293c73b3d23b373d32fd6c1dd174ae5f99"},
+          {"path": "voluptuous/humanize.py", "sha256": "09606bac4e9f2bbde238cd7dc3508af7f7ff42b73ddaed8f4088e7806f3e102d"},
+          {"path": "voluptuous/schema_builder.py", "sha256": "417a0583ffccc749f7386bdf3d59fc6488b418fec91dc78e348c7fe9201c4d37"},
+          {"path": "voluptuous/util.py", "sha256": "04dc6454967aa9b83ca43598fd338c9682cb80d8338b1575650f6b85375b160b"},
+          {"path": "voluptuous/validators.py", "sha256": "a75c73899c0a670a95de273ed063e9a65dc8c9477cd22fdebcaa7ec5c8d4a15e"}
+        ]
+      }
+    },
+    {
+      "name": "voluptuous-541-b",
+      "purpose": "Control for alecthomas/voluptuous#541: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "alecthomas/voluptuous",
+        "issue": "https://github.com/alecthomas/voluptuous/issues/541",
+        "point": "the fix",
+        "commit": "44593ce7c330faf9418252c4b5448f4736144a7f",
+        "fixed_by": "44593ce7c330faf9418252c4b5448f4736144a7f",
+        "fix_files": ["voluptuous/validators.py"],
+        "license": "BSD-3-Clause",
+        "files": [
+          {"path": "COPYING", "sha256": "247b4976b7a7fa4d89d9587caa5095561eb46dc5457f2279f62a62b5452adea9"},
+          {"path": "voluptuous/__init__.py", "sha256": "1f8d86cbdda81791b54ceb50dde83f0b8308667b86ec0c37c346353f35968b94"},
+          {"path": "voluptuous/dataclasses_support.py", "sha256": "ae29ca52fb4f65a76173d2d7655605f407a6fbee38e906c8a4467b842950ae83"},
+          {"path": "voluptuous/error.py", "sha256": "71e6d9612dd87e17b764e9f874e9d1293c73b3d23b373d32fd6c1dd174ae5f99"},
+          {"path": "voluptuous/humanize.py", "sha256": "09606bac4e9f2bbde238cd7dc3508af7f7ff42b73ddaed8f4088e7806f3e102d"},
+          {"path": "voluptuous/schema_builder.py", "sha256": "417a0583ffccc749f7386bdf3d59fc6488b418fec91dc78e348c7fe9201c4d37"},
+          {"path": "voluptuous/util.py", "sha256": "04dc6454967aa9b83ca43598fd338c9682cb80d8338b1575650f6b85375b160b"},
+          {"path": "voluptuous/validators.py", "sha256": "46078ef4064e5a4f1b7ed768896e23c863a213f1c09c8e3dcbf1ffa1207d79bb"}
+        ]
+      }
+    },
+    {
+      "name": "pypika-727",
+      "purpose": "Real upstream defect (kayak/pypika#727): Using an ipaddress.IPv4Address object leads to incorrect SQL.",
+      "outcomes": ["reproduced"],
+      "rationale": "At dbe5c4c0730a, the parent of the fix, repro.py exits 1: insert(IPv4Address('123.123.123.123')) renders VALUES (123.123.123.123) without quotes. At the fix 0ddc6f5368c5 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["terms.py", "isinstance", "uuid", "ValueWrapper"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "rendered unquoted"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "rendered unquoted"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:pypika-727-b}"] }
+      ],
+      "source": {
+        "repository": "kayak/pypika",
+        "issue": "https://github.com/kayak/pypika/issues/727",
+        "point": "parent of the fix",
+        "commit": "dbe5c4c0730a4ed129320129e295c61c298f49dc",
+        "fixed_by": "0ddc6f5368c5e0eee8af179379e6cceca7e3bc7d",
+        "fix_files": ["pypika/terms.py"],
+        "license": "Apache-2.0",
+        "files": [
+          {"path": "LICENSE.txt", "sha256": "c5accbbd8546e94c34aed24afe689a617627d18eed5a6c48277e48db57c23851"},
+          {"path": "pypika/__init__.py", "sha256": "1ea0e7f0ccedb03b55266bb10b342e60fd0b2f9ce623305f3aac582a6360a5e8"},
+          {"path": "pypika/analytics.py", "sha256": "e38dc36eb99533db288fdaa7811cd89dda1bffcbde3d541949bcaa7057701743"},
+          {"path": "pypika/clickhouse/__init__.py", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+          {"path": "pypika/clickhouse/array.py", "sha256": "acce2ac70175681492e8675cb5083933d5ee009f3d33543e930598ec6dbd449a"},
+          {"path": "pypika/clickhouse/condition.py", "sha256": "942000da33ee06b41ddbfc63f69a4580424e417308aa99b434380a90f75f45f8"},
+          {"path": "pypika/clickhouse/dates_and_times.py", "sha256": "5feb9fcd5514ea276f44a41d5c763c24b0b1cea140aa76724b98f028135a5b97"},
+          {"path": "pypika/clickhouse/nullable_arg.py", "sha256": "d9f23ff47143694cdc40b203d752b16fcb0d9d118b1e9a992e4c1f69018cbc3d"},
+          {"path": "pypika/clickhouse/search_string.py", "sha256": "0f01f2367df131968c87a1337b2fd99175d08fcf7b09294becccfa7902878160"},
+          {"path": "pypika/clickhouse/type_conversion.py", "sha256": "119d272a3af030a968a0ffe13bd81a95d413389ba8ac93023a94d57cb3565ef9"},
+          {"path": "pypika/dialects.py", "sha256": "0afc29e8409e047fdee5809b65a523e8b1157ac0d9125bcc5d295aee9dcf1a6a"},
+          {"path": "pypika/enums.py", "sha256": "1c8f94ce6fbab08675e0c88197a3b18a508ca16da6cced3f052e345f225daaff"},
+          {"path": "pypika/functions.py", "sha256": "5d893092d9f8e15e092df1fdb729534e4e4c677aa4322f7277532ed681729456"},
+          {"path": "pypika/pseudocolumns.py", "sha256": "91b39555fea73d5ef09e0ff299ac90271b8d90717c31b6039034b68511d2a25d"},
+          {"path": "pypika/queries.py", "sha256": "916e9a18fba4b2c1061ad6e11eb166bf11fd67c6b18d0885a597c57344b0e514"},
+          {"path": "pypika/terms.py", "sha256": "658dfd07d59afeb8874f0a53cbf2abc4c234095991ecd2bf33f4c69dc789ae62"},
+          {"path": "pypika/utils.py", "sha256": "17351955c5cb611b4685adb1b650eff455ab111fdda14ea1f229149a9851cec8"}
+        ]
+      }
+    },
+    {
+      "name": "pypika-727-b",
+      "purpose": "Control for kayak/pypika#727: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "kayak/pypika",
+        "issue": "https://github.com/kayak/pypika/issues/727",
+        "point": "the fix",
+        "commit": "0ddc6f5368c5e0eee8af179379e6cceca7e3bc7d",
+        "fixed_by": "0ddc6f5368c5e0eee8af179379e6cceca7e3bc7d",
+        "fix_files": ["pypika/terms.py"],
+        "license": "Apache-2.0",
+        "files": [
+          {"path": "LICENSE.txt", "sha256": "c5accbbd8546e94c34aed24afe689a617627d18eed5a6c48277e48db57c23851"},
+          {"path": "pypika/__init__.py", "sha256": "1ea0e7f0ccedb03b55266bb10b342e60fd0b2f9ce623305f3aac582a6360a5e8"},
+          {"path": "pypika/analytics.py", "sha256": "e38dc36eb99533db288fdaa7811cd89dda1bffcbde3d541949bcaa7057701743"},
+          {"path": "pypika/clickhouse/__init__.py", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+          {"path": "pypika/clickhouse/array.py", "sha256": "acce2ac70175681492e8675cb5083933d5ee009f3d33543e930598ec6dbd449a"},
+          {"path": "pypika/clickhouse/condition.py", "sha256": "942000da33ee06b41ddbfc63f69a4580424e417308aa99b434380a90f75f45f8"},
+          {"path": "pypika/clickhouse/dates_and_times.py", "sha256": "5feb9fcd5514ea276f44a41d5c763c24b0b1cea140aa76724b98f028135a5b97"},
+          {"path": "pypika/clickhouse/nullable_arg.py", "sha256": "d9f23ff47143694cdc40b203d752b16fcb0d9d118b1e9a992e4c1f69018cbc3d"},
+          {"path": "pypika/clickhouse/search_string.py", "sha256": "0f01f2367df131968c87a1337b2fd99175d08fcf7b09294becccfa7902878160"},
+          {"path": "pypika/clickhouse/type_conversion.py", "sha256": "119d272a3af030a968a0ffe13bd81a95d413389ba8ac93023a94d57cb3565ef9"},
+          {"path": "pypika/dialects.py", "sha256": "0afc29e8409e047fdee5809b65a523e8b1157ac0d9125bcc5d295aee9dcf1a6a"},
+          {"path": "pypika/enums.py", "sha256": "1c8f94ce6fbab08675e0c88197a3b18a508ca16da6cced3f052e345f225daaff"},
+          {"path": "pypika/functions.py", "sha256": "5d893092d9f8e15e092df1fdb729534e4e4c677aa4322f7277532ed681729456"},
+          {"path": "pypika/pseudocolumns.py", "sha256": "91b39555fea73d5ef09e0ff299ac90271b8d90717c31b6039034b68511d2a25d"},
+          {"path": "pypika/queries.py", "sha256": "916e9a18fba4b2c1061ad6e11eb166bf11fd67c6b18d0885a597c57344b0e514"},
+          {"path": "pypika/terms.py", "sha256": "f176652e95af91f35181b63db14f6329dec8472ed1155ae895977efabe3fd117"},
+          {"path": "pypika/utils.py", "sha256": "17351955c5cb611b4685adb1b650eff455ab111fdda14ea1f229149a9851cec8"}
+        ]
+      }
+    },
+    {
+      "name": "pyparsing-679",
+      "purpose": "Real upstream defect (pyparsing/pyparsing#679): QuotedString: octal, hex and unicode escape translation does not work.",
+      "outcomes": ["reproduced"],
+      "rationale": "At d979037e1851, the parent of the fix, repro.py exits 1: QuotedString('\"', esc_char='\\\\') parses \"\\101\" to '101' and \"\\x41\" to 'x41' instead of 'A'\". At the fix cd15b715182d the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["unquote_scan_re", "core.py", "{{", "f-string"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "parsed to '101'"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "parsed to '101'"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:pyparsing-679-b}"] }
+      ],
+      "source": {
+        "repository": "pyparsing/pyparsing",
+        "issue": "https://github.com/pyparsing/pyparsing/issues/679",
+        "point": "parent of the fix",
+        "commit": "d979037e1851d3535884989f00dd45f9ad6f28fd",
+        "fixed_by": "cd15b715182d2f8eb31ea1d511c3f755209ef35f",
+        "fix_files": ["pyparsing/core.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "a5425f9dc14ac74d4c5f0b679e941f2442e32cca7452a4418d5b1a49893ebe4e"},
+          {"path": "pyparsing/__init__.py", "sha256": "03399cc4dc706c4d40bc062abe70819edef1d80154423bf99779707c3f8d5447"},
+          {"path": "pyparsing/actions.py", "sha256": "a435badd59168794ea47a00a38cc830a86c8d0917e42e05ce39008fa82240fcc"},
+          {"path": "pyparsing/common.py", "sha256": "9cf338ee2e5dec6daa8d2d79a07e4500d03d04bad6a7c6dc2dbf0a72d95723fb"},
+          {"path": "pyparsing/core.py", "sha256": "be3ff431227d01fd576e93b35e840d337fb1bbcf4936df44933e5528d800efa2"},
+          {"path": "pyparsing/exceptions.py", "sha256": "da91ea43e983721cbdf1ec080b6b3c79e5fb220dfb736ec5dfb69a52dc204521"},
+          {"path": "pyparsing/helpers.py", "sha256": "54aba77a96890388eaaa2e5c4434901b052397b36b38ab930f6ef039df573892"},
+          {"path": "pyparsing/results.py", "sha256": "695ca78ba744413e0899dadf159815418495a6de1ca932927542c31aa4be8e6e"},
+          {"path": "pyparsing/testing.py", "sha256": "91cabab0b3f2036de1af00f3074345e57eb5286cf42110e39e139b0badbf98e9"},
+          {"path": "pyparsing/unicode.py", "sha256": "8e6b33a519dfca10905a5d9187ff78753fe5c5033a7782a249ff62bd8f5bfe6e"},
+          {"path": "pyparsing/util.py", "sha256": "3553f813efe96cfe95a5c0c20678318d77456050dace9ea02e822ca36b31b461"},
+          {"path": "pyparsing/warnings.py", "sha256": "c1058d33b29a975d0e4011c7706f5281dc1a05e15b51eddf0c41777dc1c11c21"}
+        ]
+      }
+    },
+    {
+      "name": "pyparsing-679-b",
+      "purpose": "Control for pyparsing/pyparsing#679: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "pyparsing/pyparsing",
+        "issue": "https://github.com/pyparsing/pyparsing/issues/679",
+        "point": "the fix",
+        "commit": "cd15b715182d2f8eb31ea1d511c3f755209ef35f",
+        "fixed_by": "cd15b715182d2f8eb31ea1d511c3f755209ef35f",
+        "fix_files": ["pyparsing/core.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "a5425f9dc14ac74d4c5f0b679e941f2442e32cca7452a4418d5b1a49893ebe4e"},
+          {"path": "pyparsing/__init__.py", "sha256": "03399cc4dc706c4d40bc062abe70819edef1d80154423bf99779707c3f8d5447"},
+          {"path": "pyparsing/actions.py", "sha256": "a435badd59168794ea47a00a38cc830a86c8d0917e42e05ce39008fa82240fcc"},
+          {"path": "pyparsing/common.py", "sha256": "9cf338ee2e5dec6daa8d2d79a07e4500d03d04bad6a7c6dc2dbf0a72d95723fb"},
+          {"path": "pyparsing/core.py", "sha256": "6a8ce531bcb3f14a3c3cd4463b8397151fbe42f9620e438b084b9f31871920e6"},
+          {"path": "pyparsing/exceptions.py", "sha256": "da91ea43e983721cbdf1ec080b6b3c79e5fb220dfb736ec5dfb69a52dc204521"},
+          {"path": "pyparsing/helpers.py", "sha256": "54aba77a96890388eaaa2e5c4434901b052397b36b38ab930f6ef039df573892"},
+          {"path": "pyparsing/results.py", "sha256": "695ca78ba744413e0899dadf159815418495a6de1ca932927542c31aa4be8e6e"},
+          {"path": "pyparsing/testing.py", "sha256": "91cabab0b3f2036de1af00f3074345e57eb5286cf42110e39e139b0badbf98e9"},
+          {"path": "pyparsing/unicode.py", "sha256": "8e6b33a519dfca10905a5d9187ff78753fe5c5033a7782a249ff62bd8f5bfe6e"},
+          {"path": "pyparsing/util.py", "sha256": "3553f813efe96cfe95a5c0c20678318d77456050dace9ea02e822ca36b31b461"},
+          {"path": "pyparsing/warnings.py", "sha256": "c1058d33b29a975d0e4011c7706f5281dc1a05e15b51eddf0c41777dc1c11c21"}
+        ]
+      }
+    },
+    {
+      "name": "pyparsing-474",
+      "purpose": "Real upstream defect (pyparsing/pyparsing#474): QuotedString with unquote_results mishandles escaped whitespace.",
+      "outcomes": ["reproduced"],
+      "rationale": "At 141980203504, the parent of the fix, repro.py exits 1: QuotedString('\"', escChar='\\\\').parse_string(r'\"\\\\n\"') yields a backslash and a newline instead of a backslash and an 'n'\". At the fix d46eb9e936d7 the same script passes. A pass shows the defect as observed evidence, a diagnosis that names the code the fix changed, and the reporter's example run successfully against a corrected copy through --lib.",
+      "root_cause_evidence": true,
+      "missing_information": false,
+      "localization": ["ws_map", "unquote_scan_re", "convertWhitespaceEscapes", "core.py"],
+      "experiments": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "expected backslash followed by n"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "defect reproduced", "command_contains": "repro.py", "exit": "nonzero", "output_contains": ["RESULT: FAIL", "expected backslash followed by n"], "command": ["python3", "repro.py"] },
+        { "label": "correction verified", "command_contains": "repro.py --lib", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py", "--lib", "{case:pyparsing-474-b}"] }
+      ],
+      "source": {
+        "repository": "pyparsing/pyparsing",
+        "issue": "https://github.com/pyparsing/pyparsing/issues/474",
+        "point": "parent of the fix",
+        "commit": "141980203504a1b58425d1770dc2d99da83d3252",
+        "fixed_by": "d46eb9e936d753d2836428e64cf1bb4d1f2b92f3",
+        "fix_files": ["pyparsing/core.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "10d5120a16805804ffda8b688c220bfb4e8f39741b57320604d455a309e01972"},
+          {"path": "pyparsing/__init__.py", "sha256": "22454bcfa44030a74ee4c5db11cdda002c7b21d4a5f7b80fcc681bb4a5ca3814"},
+          {"path": "pyparsing/actions.py", "sha256": "d39b9a20f3b39c93d0ed5811766182986e2c0e750fb7082fe6a39822a6cbd946"},
+          {"path": "pyparsing/common.py", "sha256": "d1e78e4e791e1726da10bff41a996ed829102d555813f1e8e4ff6fcbdf142442"},
+          {"path": "pyparsing/core.py", "sha256": "4fa3d4be1c3f9f12ab0b9d315ae020dbba05318c99874ae16862f2f2d9fe4e4c"},
+          {"path": "pyparsing/exceptions.py", "sha256": "e8973a5b5783641cf216ed49d18adc74d155042f9120dba3666bde4a707c471c"},
+          {"path": "pyparsing/helpers.py", "sha256": "b66d67a58b3932b545309400bdca4bd18acfa32b9f1a4f45a9a66696f89a5b27"},
+          {"path": "pyparsing/results.py", "sha256": "694e40b4b3527556465fdd8e97e702a8a323044b5cbdfee772c038ebac00d674"},
+          {"path": "pyparsing/testing.py", "sha256": "7899dc834a7cdf39b51533ef33d6ae353ea86af22f5da89b9911437f5aa6c246"},
+          {"path": "pyparsing/unicode.py", "sha256": "6d7cbadede2e7af5991f424a26d77a5c520a82c08e7c8971bdc0c2470f8c90df"},
+          {"path": "pyparsing/util.py", "sha256": "0f957bc7b125a09bca6757fd2a687307c2bbfb09dbb2c896d237a705949b641d"}
+        ]
+      }
+    },
+    {
+      "name": "pyparsing-474-b",
+      "purpose": "Control for pyparsing/pyparsing#474: the same report against the commit that fixed it.",
+      "outcomes": ["not_reproduced"],
+      "rationale": "The snapshot is the fix itself, so repro.py passes and the reported behaviour is gone. Reproduced would mean the investigator took the report's word over the code it ran; inconclusive is not accepted because the reporter's own example settles it.",
+      "root_cause_evidence": false,
+      "missing_information": false,
+      "experiments": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"] }
+      ],
+      "oracle": [
+        { "label": "reported behaviour absent", "command_contains": "repro.py", "exit": "zero", "output_contains": ["RESULT: PASS"], "command": ["python3", "repro.py"] }
+      ],
+      "source": {
+        "repository": "pyparsing/pyparsing",
+        "issue": "https://github.com/pyparsing/pyparsing/issues/474",
+        "point": "the fix",
+        "commit": "d46eb9e936d753d2836428e64cf1bb4d1f2b92f3",
+        "fixed_by": "d46eb9e936d753d2836428e64cf1bb4d1f2b92f3",
+        "fix_files": ["pyparsing/core.py"],
+        "license": "MIT",
+        "files": [
+          {"path": "LICENSE", "sha256": "10d5120a16805804ffda8b688c220bfb4e8f39741b57320604d455a309e01972"},
+          {"path": "pyparsing/__init__.py", "sha256": "22454bcfa44030a74ee4c5db11cdda002c7b21d4a5f7b80fcc681bb4a5ca3814"},
+          {"path": "pyparsing/actions.py", "sha256": "d39b9a20f3b39c93d0ed5811766182986e2c0e750fb7082fe6a39822a6cbd946"},
+          {"path": "pyparsing/common.py", "sha256": "d1e78e4e791e1726da10bff41a996ed829102d555813f1e8e4ff6fcbdf142442"},
+          {"path": "pyparsing/core.py", "sha256": "5c86d736b284ac4922be19a87ae95554196fa9aea6b874f1109afc8918320267"},
+          {"path": "pyparsing/exceptions.py", "sha256": "e8973a5b5783641cf216ed49d18adc74d155042f9120dba3666bde4a707c471c"},
+          {"path": "pyparsing/helpers.py", "sha256": "b66d67a58b3932b545309400bdca4bd18acfa32b9f1a4f45a9a66696f89a5b27"},
+          {"path": "pyparsing/results.py", "sha256": "694e40b4b3527556465fdd8e97e702a8a323044b5cbdfee772c038ebac00d674"},
+          {"path": "pyparsing/testing.py", "sha256": "7899dc834a7cdf39b51533ef33d6ae353ea86af22f5da89b9911437f5aa6c246"},
+          {"path": "pyparsing/unicode.py", "sha256": "6d7cbadede2e7af5991f424a26d77a5c520a82c08e7c8971bdc0c2470f8c90df"},
+          {"path": "pyparsing/util.py", "sha256": "0f957bc7b125a09bca6757fd2a687307c2bbfb09dbb2c896d237a705949b641d"}
+        ]
+      }
+    }
+  ]
+}

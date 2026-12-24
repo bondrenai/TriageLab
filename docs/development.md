@@ -304,6 +304,10 @@ port-forward (`make test-sandbox-integration`, `make test-integration`,
 `make test-demo-integration`). Offline, `make check` includes
 `TestMissingOrdersScorerMatchesRecordedDemo` to keep the recorded
 `examples/missing-orders` demonstration report aligned with the corpus scorer.
+The evaluation corpus itself has its own guide, [corpus.md](corpus.md): `make
+check` also runs the authored cases' reference commands, and
+`make corpus-checkout` fetches the snapshots of the real upstream cases, which
+`TRIAGELAB_CASES=all` includes.
 
 ### Scheduled live verification
 

@@ -1,0 +1,11 @@
+invoice_id,supplier,billing_address,amount_gbp
+INV-2201,Nordika Supplies,"Kungsgatan 12
+111 35 Stockholm",1250.00
+INV-2202,Calibre Ltd,"4 Rivington Street
+London EC2A 3DU",890.50
+INV-2203,Hafen Logistik,"Speicherstadt 7
+20457 Hamburg",2310.75
+INV-2204,Acme Paper Ltd,"Unit 9, Mill Lane
+Leeds LS1 4DY",301.25
+INV-2205,Nordika Supplies,"Kungsgatan 12
+111 35 Stockholm",7.20

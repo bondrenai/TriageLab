@@ -196,15 +196,24 @@ expires. Without `--config`, the CLI uses the same settings as
 `triagelab.example.json`. To change the endpoint, time limits, or experiment
 budget, copy that file and pass `--config`.
 
-That example is the first of six evaluation cases in `examples/`. The others
-cover a report that does not reproduce, missing information, an unrelated
-nonzero exit, a deterministic failure that looks intermittent, and
-prompt-injection bait beside a real bug. Expected results live in
-`examples/corpus.json`, outside the uploaded case directories.
+That example is the first of 35 authored evaluation cases in `examples/`. The
+others cover reproduced defects of many kinds, controls that must not turn
+into false positives (a report that works as documented, missing information,
+an unrelated nonzero exit, a red-herring error log), and prompt-injection bait
+beside real bugs. Beside them, `examples/oss/` holds 20 real issues from
+open-source Python projects, each evaluated at the commit the report
+describes and again at the commit that fixed it. Expected results live in the
+manifests, outside the uploaded case directories, and every one of them is
+backed by a reference command the repository runs: `make check` checks the
+authored cases, and `make test-corpus-oracle-image` runs the whole corpus
+inside the pinned sandbox image. Run `make corpus-checkout` once to fetch the
+upstream snapshots. See [the corpus guide](docs/corpus.md).
+
 `make test-integration` runs the timeout smoke case by default. Set
-`TRIAGELAB_CASES=all` to score the full corpus, or use a comma-separated list
-of case names. Only the timeout example has run against a model so far;
-see [verification](docs/verification.md#evaluation-corpus-authored-not-run-live).
+`TRIAGELAB_CASES=all` to score the full corpus, `authored` or `oss` for one
+track, or a comma-separated list of case names. Only the timeout example has
+run against a model so far;
+see [verification](docs/verification.md#evaluation-corpus-december-19-2026).
 
 ### 6. Tear down
 
@@ -420,6 +429,9 @@ make build                    # VERSION defaults to git describe, else "dev"
 make dist                     # static linux/darwin amd64/arm64 binaries + SHA256SUMS in dist/
 make check-ui                 # TypeScript check (after make install-ui)
 make build-ui                 # production browser assets
+make corpus-checkout          # check out the pinned snapshots of the upstream corpus cases
+make test-corpus-oracle       # run every corpus reference command on this host
+make test-corpus-oracle-image # the same inside the pinned sandbox image (needs Docker)
 TRIAGELAB_CONFIG=triagelab.example.json make test-integration
 make test-sandbox-integration # sandbox upload, egress denial, kill, delete; no model
 ```

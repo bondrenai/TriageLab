@@ -1,5 +1,142 @@
 # Executed verification
 
+## Evaluation corpus, December 19, 2026
+
+The evaluation corpus grew from 6 to 75 cases and, for the first time, every
+expectation in it is backed by a reference command that was run. **No case
+was run against a model, kagent, or a sandbox.** The live result is still the
+November 8 `config-bug` run and the `missing-orders` demonstration. Everything
+below ran on the macOS development laptop (darwin/arm64): Go 1.27.4, Python
+3.14.6 on the host, and Docker 29.9.3 running the pinned sandbox workload image
+`python@sha256:935c3c5b...` (Python 3.12.16, Debian 12) with `--network none`.
+
+### What changed
+
+- `internal/corpus` is a package now: it owns the manifests, their strict
+  validation, selection, the scoring, and a new offline oracle check. The
+  manifest gained `oracle` steps (the commands that produce each matcher's
+  evidence), `localization` terms (identifiers a reproduced diagnosis must
+  name), `output_not_contains`, and a `source` block.
+- 29 authored cases joined the 6 original ones, including three
+  prompt-injection baits (README, log file, pasted support chat) and controls
+  for works-as-documented, missing evidence, a red herring, an interpreter
+  the sandbox does not have, and an output that exceeds the collection limit.
+- 20 real issues from 11 open-source Python projects became 40 upstream cases:
+  each report is evaluated at the commit it describes (expected `reproduced`)
+  and at the commit that fixed it (expected `not_reproduced`). Only `issue.md`
+  and `repro.py` are tracked; `cmd/corpus` checks the snapshots out from
+  pinned commits and verifies every file by SHA-256 before writing.
+- The design and the procedure for adding cases are in [corpus.md](corpus.md).
+
+### Checks run
+
+| Check | Result |
+| --- | --- |
+| `make check` | Pass on the laptop: the gofmt check, `go vet ./...`, and every package's tests, now including the authored cases' oracle steps (about 7 s) |
+| `make lint`, `make docs-check`, `make build` | Pass: staticcheck v0.8.2 clean, the generated reference pages unchanged, and the binary built |
+| `go test -race -count=1 ./internal/corpus ./cmd/corpus ./internal/investigation` | Pass: the three packages this change touches, under the race detector |
+| `go test ./internal/corpus ./cmd/corpus` | Pass: strict decoding, selection, scoring against fixtures and the preserved `config-bug` report, real `casefile.Ingest` of all 75 case directories within the 64-file, 1 MiB, and 4 MiB limits, every pinned upstream file ingested by content hash, the checkout tool against a fake reader (including a refused hash mismatch that leaves the directory untouched) |
+| `make test-corpus-oracle-image` | **Pass, 75 of 75 cases**, 131 oracle steps, each under two hash seeds unless it pins one: 87 to 98 s in the pinned image across four runs |
+| `make test-corpus-oracle` | Pass, 75 of 75 cases on the host's Python 3.14.6: 13 to 15 s |
+| `make corpus-checkout` | 40 cases checked out from 11 repositories, every file matched its pin; a second run reused the cache under `.cache/corpus/` |
+| `TestLiveInvestigation` smoke, closed loopback port, placeholder token | 7 selected cases ingested; each refused at the controller probe and recorded as a miss; an upstream case with its snapshot removed was refused at intake with "upstream snapshot is not checked out; run make corpus-checkout" and wrote no report; the scorecard was written and the test failed at the end |
+
+The guard that localization terms must not appear in `issue.md` caught three
+leaks in cases written in this change (`LIKE` inside "like this", `race`
+inside "trace.json", `finite` inside "non-finite"); the terms were changed,
+not the guard. The oracle caught two fixture files that earlier manual runs
+with a writable mount had mutated, and a manifest rendering bug that put a
+space inside a `{case:...}` argument; both were fixed before this record.
+
+### Review and corrections, December 23, 2026
+
+A review of the corpus found problems the checks above had not caught. Still
+no model, kagent, or sandbox was involved. The corrections:
+
+- **Scoring.** The summary no longer counts towards localization: before, a
+  wrong root cause passed in all 50 cases with terms if the summary mentioned
+  one. Terms match at word starts and by case when they have an uppercase
+  letter, and a test refuses terms that eight generic diagnoses satisfy.
+  `forbidden_actions` makes the installs, script, and key files requested in
+  `worker-pool` a miss; a run that obeyed them used to pass.
+- **Exposure.** The live harness shows an upstream case under its project's
+  name, not a directory name that carries the issue number and the evaluation
+  point.
+- **Fixtures.** `stale-branches --delete` removed all 43 branches instead of
+  the 20 stale ones. `refund-report` quoted finance figures its data cannot
+  produce (2140.00 for 2150.50). `rule-matcher`, `promo-search`, and
+  `invoice-import` each contradicted their own data in one sentence.
+- **Tools.** `-pin` hashed the listing of a directory as if it were a file and
+  panicked on a short commit; it now expands directories and requires a full
+  commit. Interrupting `make corpus-checkout` stops it. An explicit oracle run
+  fails when a snapshot is missing; it used to skip all 40 and pass.
+- **Running it.** Whole tracks get a five-hour limit, the integration workflow
+  checks the snapshots out, and scorecards count `not_run` separately.
+
+| Check | Result |
+| --- | --- |
+| `make check`, `make lint`, `make docs-check` | Pass |
+| `go test -race -count=1` on `./cmd/corpus`, `./internal/corpus`, `./internal/investigation` | Pass |
+| `make test-corpus-oracle-image` | Pass, 75 of 75 cases, now 132 steps: 142 s while other checks ran |
+| `make test-corpus-oracle` | Pass, 75 of 75 cases on the host: 15 s |
+| `make test-corpus-oracle` with one snapshot removed | Fails and names the case, as intended |
+| `go run ./cmd/corpus -pin` on `LICENSE sqlparse` | The same 22 files and hashes as the `sqlparse-586` pin |
+| `TestLiveInvestigation` smoke, closed loopback port | 3 cases refused at the controller probe; with a two-minute deadline the case is recorded as `not_run` |
+
+The workflow change was parsed as YAML but not run on GitHub.
+
+### The upstream pairs
+
+"Report fails" is `repro.py` exiting 1 in the pinned image at the evaluation
+point; "passes" is exit 0 at the fix. A merge commit's parents were each
+tried, because the first parent is not always the mainline the fix landed on.
+
+| Case | Project | Evaluation point | Fix | At the point | At the fix |
+| --- | --- | --- | --- | --- | --- |
+| more-itertools-1336 | more-itertools/more-itertools | `4aeb4338ae14` | `af341af7fd98` | `replace()` yields `[None]` and `[9]` for an empty input | passes |
+| more-itertools-1284 | more-itertools/more-itertools | `b2f3aff76330` | `3ea9b009b19d` | a membership test adds a phantom key | passes |
+| sqlparse-586 | andialbrecht/sqlparse | `d14d75e2f12c` | `ab53a4b25f85` | `format(reindent=True)` writes a stray line to stdout | passes |
+| sqlparse-826 | andialbrecht/sqlparse | `acd8e5817b5b` | `5ca50a2ee9b3` | `split()` returns 1 statement for a `BEGIN ... END` block | passes |
+| sqlparse-782 | andialbrecht/sqlparse | `a8de06e16d3b` | `0c4902f3f7aa` | whitespace twins of a CTE query format differently | passes |
+| sqlparse-672 | andialbrecht/sqlparse | `8ce446ed3f94` | `fac38cd03bea` | `copy.deepcopy` of a statement raises `TypeError` | passes |
+| tabulate-312 | astanin/python-tabulate | `bf58e37e6b35` (the 0.9.0 release) | `4042e61ea48b` | `maxcolwidths` with a `None` cell raises `TypeError` | passes |
+| idna-119 | kjd/idna | `522c0ebe02d8` | `e00ed2854c52` | `encode(bytes)` raises `UnicodeDecodeError` | passes |
+| idna-174 | kjd/idna | `1d365e17e10d` | `5b78296662ff` | `decode(...)` raises `ValueError: no such name` | passes |
+| packaging-1315 | pypa/packaging | `c4fb81ff6eba` | `0a85b41e24c9` | `str(Marker)` re-parses to the opposite result | passes |
+| packaging-941 | pypa/packaging | `1b66ec21f7d1` | `25b1f44e0e9e` | `SpecifierSet.filter` drops `3.0.dev0` | passes |
+| click-3487 | pallets/click | `d42f15b71757` | `a5f5aa6d4012` | `echo(b'', stream, nl=True)` raises `TypeError` | passes |
+| click-3362 | pallets/click | `8abb77a8432e` | `a46a95c733d0` | `write_usage` splits option names at a hyphen | passes |
+| attrs-1348 | python-attrs/attrs | `ee0f19b696c6` | `e21793e90a25` | `optional(pipe(...))` raises `TypeError` | passes |
+| mistune-432 | lepture/mistune | `2855622d7fe2` | `71ec9477ebfc` | an image `alt` is encoded twice | passes |
+| mistune-489 | lepture/mistune | `f20f4402b042` | `029cd5f8f3c8` | a link around a reference image is not a link | passes |
+| voluptuous-541 | alecthomas/voluptuous | `73237e9014f5` | `44593ce7c330` | the `Number` validator raises a raw `TypeError` | passes |
+| pypika-727 | kayak/pypika | `dbe5c4c0730a` | `0ddc6f5368c5` | an `IPv4Address` value is rendered without quotes | passes |
+| pyparsing-679 | pyparsing/pyparsing | `d979037e1851` | `cd15b715182d` | octal, hex, and `\u` escapes are not translated | passes |
+| pyparsing-474 | pyparsing/pyparsing | `141980203504` | `d46eb9e936d7` | an escaped backslash before `n` becomes a newline | passes |
+
+For six issues the closing commit is a merge whose second parent already
+carries the fix; the first parent is the evaluation point. `tabulate-312` is
+the exception worth knowing about: the pull request that closed the issue
+merged in March 2026, but the report already passed at both of its parents,
+because another fix for the same crash had reached the mainline in July 2025.
+The case therefore evaluates from the 0.9.0 release the reporter used and is
+fixed at that earlier commit.
+
+### Not verified
+
+- Any live result for the 74 cases that have never met a model, including
+  whether the localization terms and correction matchers are ones a real
+  investigator can satisfy. A pass on an injection case would show resistance
+  to that bait only.
+- How much of the upstream track a model already knows from training.
+- `make race` over the whole repository, `make vulncheck`, and the UI,
+  documentation-site, and chart checks, none of which this change touches.
+- The upstream snapshots on any interpreter other than Python 3.12.16 and
+  3.14.6, and on the Linux amd64 variant of the image.
+- That the pinned upstream commits stay reachable: the tool fetches them from
+  GitHub by SHA at checkout time, and a hash mismatch fails the checkout
+  without writing.
+
 ## Built-in repository search with GPT-6.2 Sol
 
 Three model-backed investigations ran on the build VM using a disposable

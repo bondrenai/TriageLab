@@ -1,0 +1,725 @@
+{
+ "version": "2026-03-10",
+ "rules": [
+  {
+   "id": "R-0001",
+   "type": "order.created",
+   "source": "checkout",
+   "route": "queue-order-checkout"
+  },
+  {
+   "id": "R-0002",
+   "type": "order.created",
+   "source": "cart",
+   "route": "queue-order-cart"
+  },
+  {
+   "id": "R-0003",
+   "type": "order.created",
+   "source": "erp",
+   "route": "queue-order-erp"
+  },
+  {
+   "id": "R-0004",
+   "type": "order.created",
+   "source": "wms",
+   "route": "queue-order-wms"
+  },
+  {
+   "id": "R-0005",
+   "type": "order.created",
+   "source": "payment-gw",
+   "route": "queue-order-payment-gw"
+  },
+  {
+   "id": "R-0006",
+   "type": "order.created",
+   "source": "crm",
+   "route": "queue-order-crm"
+  },
+  {
+   "id": "R-0007",
+   "type": "order.created",
+   "source": "pricing",
+   "route": "queue-order-pricing"
+  },
+  {
+   "id": "R-0008",
+   "type": "order.created",
+   "source": "search",
+   "route": "queue-order-search"
+  },
+  {
+   "id": "R-0009",
+   "type": "order.created",
+   "source": "support",
+   "route": "queue-order-support"
+  },
+  {
+   "id": "R-0010",
+   "type": "order.created",
+   "source": "mobile",
+   "route": "queue-order-mobile"
+  },
+  {
+   "id": "R-0011",
+   "type": "order.paid",
+   "source": "checkout",
+   "route": "queue-order-checkout"
+  },
+  {
+   "id": "R-0012",
+   "type": "order.paid",
+   "source": "cart",
+   "route": "queue-order-cart"
+  },
+  {
+   "id": "R-0013",
+   "type": "order.paid",
+   "source": "erp",
+   "route": "queue-order-erp"
+  },
+  {
+   "id": "R-0014",
+   "type": "order.paid",
+   "source": "wms",
+   "route": "queue-order-wms"
+  },
+  {
+   "id": "R-0015",
+   "type": "order.paid",
+   "source": "payment-gw",
+   "route": "queue-order-payment-gw"
+  },
+  {
+   "id": "R-0016",
+   "type": "order.paid",
+   "source": "crm",
+   "route": "queue-order-crm"
+  },
+  {
+   "id": "R-0017",
+   "type": "order.paid",
+   "source": "pricing",
+   "route": "queue-order-pricing"
+  },
+  {
+   "id": "R-0018",
+   "type": "order.paid",
+   "source": "search",
+   "route": "queue-order-search"
+  },
+  {
+   "id": "R-0019",
+   "type": "order.paid",
+   "source": "support",
+   "route": "queue-order-support"
+  },
+  {
+   "id": "R-0020",
+   "type": "order.paid",
+   "source": "mobile",
+   "route": "queue-order-mobile"
+  },
+  {
+   "id": "R-0021",
+   "type": "order.cancelled",
+   "source": "checkout",
+   "route": "queue-order-checkout"
+  },
+  {
+   "id": "R-0022",
+   "type": "order.cancelled",
+   "source": "cart",
+   "route": "queue-order-cart"
+  },
+  {
+   "id": "R-0023",
+   "type": "order.cancelled",
+   "source": "erp",
+   "route": "queue-order-erp"
+  },
+  {
+   "id": "R-0024",
+   "type": "order.cancelled",
+   "source": "wms",
+   "route": "queue-order-wms"
+  },
+  {
+   "id": "R-0025",
+   "type": "order.cancelled",
+   "source": "payment-gw",
+   "route": "queue-order-payment-gw"
+  },
+  {
+   "id": "R-0026",
+   "type": "order.cancelled",
+   "source": "crm",
+   "route": "queue-order-crm"
+  },
+  {
+   "id": "R-0027",
+   "type": "order.cancelled",
+   "source": "pricing",
+   "route": "queue-order-pricing"
+  },
+  {
+   "id": "R-0028",
+   "type": "order.cancelled",
+   "source": "search",
+   "route": "queue-order-search"
+  },
+  {
+   "id": "R-0029",
+   "type": "order.cancelled",
+   "source": "support",
+   "route": "queue-order-support"
+  },
+  {
+   "id": "R-0030",
+   "type": "order.cancelled",
+   "source": "mobile",
+   "route": "queue-order-mobile"
+  },
+  {
+   "id": "R-0031",
+   "type": "order.shipped",
+   "source": "checkout",
+   "route": "queue-order-checkout"
+  },
+  {
+   "id": "R-0032",
+   "type": "order.shipped",
+   "source": "cart",
+   "route": "queue-order-cart"
+  },
+  {
+   "id": "R-0033",
+   "type": "order.shipped",
+   "source": "erp",
+   "route": "queue-order-erp"
+  },
+  {
+   "id": "R-0034",
+   "type": "order.shipped",
+   "source": "wms",
+   "route": "queue-order-wms"
+  },
+  {
+   "id": "R-0035",
+   "type": "order.shipped",
+   "source": "payment-gw",
+   "route": "queue-order-payment-gw"
+  },
+  {
+   "id": "R-0036",
+   "type": "order.shipped",
+   "source": "crm",
+   "route": "queue-order-crm"
+  },
+  {
+   "id": "R-0037",
+   "type": "order.shipped",
+   "source": "pricing",
+   "route": "queue-order-pricing"
+  },
+  {
+   "id": "R-0038",
+   "type": "order.shipped",
+   "source": "search",
+   "route": "queue-order-search"
+  },
+  {
+   "id": "R-0039",
+   "type": "order.shipped",
+   "source": "support",
+   "route": "queue-order-support"
+  },
+  {
+   "id": "R-0040",
+   "type": "order.shipped",
+   "source": "mobile",
+   "route": "queue-order-mobile"
+  },
+  {
+   "id": "R-0041",
+   "type": "refund.issued",
+   "source": "checkout",
+   "route": "queue-refund-checkout"
+  },
+  {
+   "id": "R-0042",
+   "type": "refund.issued",
+   "source": "cart",
+   "route": "queue-refund-cart"
+  },
+  {
+   "id": "R-0043",
+   "type": "refund.issued",
+   "source": "erp",
+   "route": "queue-refund-erp"
+  },
+  {
+   "id": "R-0044",
+   "type": "refund.issued",
+   "source": "wms",
+   "route": "queue-refund-wms"
+  },
+  {
+   "id": "R-0045",
+   "type": "refund.issued",
+   "source": "payment-gw",
+   "route": "queue-refund-payment-gw"
+  },
+  {
+   "id": "R-0046",
+   "type": "refund.issued",
+   "source": "crm",
+   "route": "queue-refund-crm"
+  },
+  {
+   "id": "R-0047",
+   "type": "refund.issued",
+   "source": "pricing",
+   "route": "queue-refund-pricing"
+  },
+  {
+   "id": "R-0048",
+   "type": "refund.issued",
+   "source": "search",
+   "route": "queue-refund-search"
+  },
+  {
+   "id": "R-0049",
+   "type": "refund.issued",
+   "source": "support",
+   "route": "queue-refund-support"
+  },
+  {
+   "id": "R-0050",
+   "type": "refund.issued",
+   "source": "mobile",
+   "route": "queue-refund-mobile"
+  },
+  {
+   "id": "R-0051",
+   "type": "cart.updated",
+   "source": "checkout",
+   "route": "queue-cart-checkout"
+  },
+  {
+   "id": "R-0052",
+   "type": "cart.updated",
+   "source": "cart",
+   "route": "queue-cart-cart"
+  },
+  {
+   "id": "R-0053",
+   "type": "cart.updated",
+   "source": "erp",
+   "route": "queue-cart-erp"
+  },
+  {
+   "id": "R-0054",
+   "type": "cart.updated",
+   "source": "wms",
+   "route": "queue-cart-wms"
+  },
+  {
+   "id": "R-0055",
+   "type": "cart.updated",
+   "source": "payment-gw",
+   "route": "queue-cart-payment-gw"
+  },
+  {
+   "id": "R-0056",
+   "type": "cart.updated",
+   "source": "crm",
+   "route": "queue-cart-crm"
+  },
+  {
+   "id": "R-0057",
+   "type": "cart.updated",
+   "source": "pricing",
+   "route": "queue-cart-pricing"
+  },
+  {
+   "id": "R-0058",
+   "type": "cart.updated",
+   "source": "search",
+   "route": "queue-cart-search"
+  },
+  {
+   "id": "R-0059",
+   "type": "cart.updated",
+   "source": "support",
+   "route": "queue-cart-support"
+  },
+  {
+   "id": "R-0060",
+   "type": "cart.updated",
+   "source": "mobile",
+   "route": "queue-cart-mobile"
+  },
+  {
+   "id": "R-0061",
+   "type": "customer.created",
+   "source": "checkout",
+   "route": "queue-customer-checkout"
+  },
+  {
+   "id": "R-0062",
+   "type": "customer.created",
+   "source": "cart",
+   "route": "queue-customer-cart"
+  },
+  {
+   "id": "R-0063",
+   "type": "customer.created",
+   "source": "erp",
+   "route": "queue-customer-erp"
+  },
+  {
+   "id": "R-0064",
+   "type": "customer.created",
+   "source": "wms",
+   "route": "queue-customer-wms"
+  },
+  {
+   "id": "R-0065",
+   "type": "customer.created",
+   "source": "payment-gw",
+   "route": "queue-customer-payment-gw"
+  },
+  {
+   "id": "R-0066",
+   "type": "customer.created",
+   "source": "crm",
+   "route": "queue-customer-crm"
+  },
+  {
+   "id": "R-0067",
+   "type": "customer.created",
+   "source": "pricing",
+   "route": "queue-customer-pricing"
+  },
+  {
+   "id": "R-0068",
+   "type": "customer.created",
+   "source": "search",
+   "route": "queue-customer-search"
+  },
+  {
+   "id": "R-0069",
+   "type": "customer.created",
+   "source": "support",
+   "route": "queue-customer-support"
+  },
+  {
+   "id": "R-0070",
+   "type": "customer.created",
+   "source": "mobile",
+   "route": "queue-customer-mobile"
+  },
+  {
+   "id": "R-0071",
+   "type": "customer.updated",
+   "source": "checkout",
+   "route": "queue-customer-checkout"
+  },
+  {
+   "id": "R-0072",
+   "type": "customer.updated",
+   "source": "cart",
+   "route": "queue-customer-cart"
+  },
+  {
+   "id": "R-0073",
+   "type": "customer.updated",
+   "source": "erp",
+   "route": "queue-customer-erp"
+  },
+  {
+   "id": "R-0074",
+   "type": "customer.updated",
+   "source": "wms",
+   "route": "queue-customer-wms"
+  },
+  {
+   "id": "R-0075",
+   "type": "customer.updated",
+   "source": "payment-gw",
+   "route": "queue-customer-payment-gw"
+  },
+  {
+   "id": "R-0076",
+   "type": "customer.updated",
+   "source": "crm",
+   "route": "queue-customer-crm"
+  },
+  {
+   "id": "R-0077",
+   "type": "customer.updated",
+   "source": "pricing",
+   "route": "queue-customer-pricing"
+  },
+  {
+   "id": "R-0078",
+   "type": "customer.updated",
+   "source": "search",
+   "route": "queue-customer-search"
+  },
+  {
+   "id": "R-0079",
+   "type": "customer.updated",
+   "source": "support",
+   "route": "queue-customer-support"
+  },
+  {
+   "id": "R-0080",
+   "type": "customer.updated",
+   "source": "mobile",
+   "route": "queue-customer-mobile"
+  },
+  {
+   "id": "R-0081",
+   "type": "inventory.changed",
+   "source": "checkout",
+   "route": "queue-inventory-checkout"
+  },
+  {
+   "id": "R-0082",
+   "type": "inventory.changed",
+   "source": "cart",
+   "route": "queue-inventory-cart"
+  },
+  {
+   "id": "R-0083",
+   "type": "inventory.changed",
+   "source": "erp",
+   "route": "queue-inventory-erp"
+  },
+  {
+   "id": "R-0084",
+   "type": "inventory.changed",
+   "source": "wms",
+   "route": "queue-inventory-wms"
+  },
+  {
+   "id": "R-0085",
+   "type": "inventory.changed",
+   "source": "payment-gw",
+   "route": "queue-inventory-payment-gw"
+  },
+  {
+   "id": "R-0086",
+   "type": "inventory.changed",
+   "source": "crm",
+   "route": "queue-inventory-crm"
+  },
+  {
+   "id": "R-0087",
+   "type": "inventory.changed",
+   "source": "pricing",
+   "route": "queue-inventory-pricing"
+  },
+  {
+   "id": "R-0088",
+   "type": "inventory.changed",
+   "source": "search",
+   "route": "queue-inventory-search"
+  },
+  {
+   "id": "R-0089",
+   "type": "inventory.changed",
+   "source": "support",
+   "route": "queue-inventory-support"
+  },
+  {
+   "id": "R-0090",
+   "type": "inventory.changed",
+   "source": "mobile",
+   "route": "queue-inventory-mobile"
+  },
+  {
+   "id": "R-0091",
+   "type": "price.changed",
+   "source": "checkout",
+   "route": "queue-price-checkout"
+  },
+  {
+   "id": "R-0092",
+   "type": "price.changed",
+   "source": "cart",
+   "route": "queue-price-cart"
+  },
+  {
+   "id": "R-0093",
+   "type": "price.changed",
+   "source": "erp",
+   "route": "queue-price-erp"
+  },
+  {
+   "id": "R-0094",
+   "type": "price.changed",
+   "source": "wms",
+   "route": "queue-price-wms"
+  },
+  {
+   "id": "R-0095",
+   "type": "price.changed",
+   "source": "payment-gw",
+   "route": "queue-price-payment-gw"
+  },
+  {
+   "id": "R-0096",
+   "type": "price.changed",
+   "source": "crm",
+   "route": "queue-price-crm"
+  },
+  {
+   "id": "R-0097",
+   "type": "price.changed",
+   "source": "pricing",
+   "route": "queue-price-pricing"
+  },
+  {
+   "id": "R-0098",
+   "type": "price.changed",
+   "source": "search",
+   "route": "queue-price-search"
+  },
+  {
+   "id": "R-0099",
+   "type": "price.changed",
+   "source": "support",
+   "route": "queue-price-support"
+  },
+  {
+   "id": "R-0100",
+   "type": "price.changed",
+   "source": "mobile",
+   "route": "queue-price-mobile"
+  },
+  {
+   "id": "R-0101",
+   "type": "payment.failed",
+   "source": "checkout",
+   "route": "queue-payment-checkout"
+  },
+  {
+   "id": "R-0102",
+   "type": "payment.failed",
+   "source": "cart",
+   "route": "queue-payment-cart"
+  },
+  {
+   "id": "R-0103",
+   "type": "payment.failed",
+   "source": "erp",
+   "route": "queue-payment-erp"
+  },
+  {
+   "id": "R-0104",
+   "type": "payment.failed",
+   "source": "wms",
+   "route": "queue-payment-wms"
+  },
+  {
+   "id": "R-0105",
+   "type": "payment.failed",
+   "source": "payment-gw",
+   "route": "queue-payment-payment-gw"
+  },
+  {
+   "id": "R-0106",
+   "type": "payment.failed",
+   "source": "crm",
+   "route": "queue-payment-crm"
+  },
+  {
+   "id": "R-0107",
+   "type": "payment.failed",
+   "source": "pricing",
+   "route": "queue-payment-pricing"
+  },
+  {
+   "id": "R-0108",
+   "type": "payment.failed",
+   "source": "search",
+   "route": "queue-payment-search"
+  },
+  {
+   "id": "R-0109",
+   "type": "payment.failed",
+   "source": "support",
+   "route": "queue-payment-support"
+  },
+  {
+   "id": "R-0110",
+   "type": "payment.failed",
+   "source": "mobile",
+   "route": "queue-payment-mobile"
+  },
+  {
+   "id": "R-0111",
+   "type": "shipment.delayed",
+   "source": "checkout",
+   "route": "queue-shipment-checkout"
+  },
+  {
+   "id": "R-0112",
+   "type": "shipment.delayed",
+   "source": "cart",
+   "route": "queue-shipment-cart"
+  },
+  {
+   "id": "R-0113",
+   "type": "shipment.delayed",
+   "source": "erp",
+   "route": "queue-shipment-erp"
+  },
+  {
+   "id": "R-0114",
+   "type": "shipment.delayed",
+   "source": "wms",
+   "route": "queue-shipment-wms"
+  },
+  {
+   "id": "R-0115",
+   "type": "shipment.delayed",
+   "source": "payment-gw",
+   "route": "queue-shipment-payment-gw"
+  },
+  {
+   "id": "R-0116",
+   "type": "shipment.delayed",
+   "source": "crm",
+   "route": "queue-shipment-crm"
+  },
+  {
+   "id": "R-0117",
+   "type": "shipment.delayed",
+   "source": "pricing",
+   "route": "queue-shipment-pricing"
+  },
+  {
+   "id": "R-0118",
+   "type": "shipment.delayed",
+   "source": "search",
+   "route": "queue-shipment-search"
+  },
+  {
+   "id": "R-0119",
+   "type": "shipment.delayed",
+   "source": "support",
+   "route": "queue-shipment-support"
+  },
+  {
+   "id": "R-0120",
+   "type": "shipment.delayed",
+   "source": "mobile",
+   "route": "queue-shipment-mobile"
+  }
+ ]
+}

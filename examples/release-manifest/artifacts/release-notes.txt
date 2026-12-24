@@ -1,0 +1,4 @@
+Connector 3.4.1
+
+* Fixed the retry timer.
+* Updated the partner list.

@@ -17,6 +17,13 @@ or one OIDC provider) of the same workflow, reached over loopback.
   watchdog limits, evidence retrieval, reporting, and cleanup.
 - `internal/report` serializes independently collected process evidence separately from
   model hypotheses. Keep the JSON report canonical and Markdown readable.
+- `internal/corpus` owns the evaluation corpus: strict manifests, selection, scoring of
+  saved reports, and the offline oracle steps that prove each expectation. Expectations
+  stay outside case directories, every experiment matcher has an oracle step, and
+  localization terms never appear in the issue text. The real-issue cases in
+  `examples/oss/` are checked out from pinned commits and verified by hash by
+  `cmd/corpus`; never vendor their sources. Third-party fixtures run only on request or
+  inside the sandbox image.
 - `internal/ticketflow` prepares helpdesk cases. Keep policy checks and durable
   clarification reservations outside the investigator. Bind ticket launches
   to the exact evidence and run settings. Connections persist in the private
@@ -88,7 +95,9 @@ cleanup context. Avoid implicit global connector registration, unnecessary
 compatibility shims, source-scanning guards, and abstractions without a concrete use.
 
 Add meaningful tests for lifecycle, parsing, evidence provenance, errors, cleanup,
-and security boundaries when modifying those behaviors. Unit-test fixtures are
+and security boundaries when modifying those behaviors. After changing anything under
+`examples/`, run `make check`, `make test-corpus-oracle`, and
+`make test-corpus-oracle-image`; docs/corpus.md describes how to add cases. Unit-test fixtures are
 allowed; never claim a mocked agent or sandbox proves the live integration works.
 Live tests require an explicitly configured disposable kagent/Substrate deployment
 and model credentials. Describe the exact checks run and any unavailable checks.

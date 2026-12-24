@@ -17,7 +17,7 @@ GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.9.0
 DIST ?= dist
 DIST_TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 
-.PHONY: build fmt check test race lint vulncheck dist test-integration test-pause-integration test-sandbox-integration test-demo-integration test-steer-integration demo manifest install-ui dev-ui build-ui check-ui install-docs dev-docs build-docs docs-generate docs-check chart-lint
+.PHONY: build fmt check test race lint vulncheck dist test-integration test-pause-integration test-sandbox-integration test-demo-integration test-steer-integration corpus-checkout test-corpus-oracle test-corpus-oracle-image demo manifest install-ui dev-ui build-ui check-ui install-docs dev-docs build-docs docs-generate docs-check chart-lint
 build:
 	$(GO) build -ldflags "$(LDFLAGS)" -o bin/triagelab ./cmd/triagelab
 dist:
@@ -64,8 +64,11 @@ lint:
 	$(GO) run $(STATICCHECK) ./...
 vulncheck:
 	$(GO) run $(GOVULNCHECK) ./...
+# A whole corpus track takes hours at about two minutes a case. A case the
+# deadline leaves no time for is recorded as not_run.
+INTEGRATION_TIMEOUT ?= $(if $(filter all authored oss,$(TRIAGELAB_CASES)),5h,75m)
 test-integration:
-	TRIAGELAB_INTEGRATION=1 $(GO) test -count=1 -timeout 75m -v ./internal/investigation -run TestLiveInvestigation
+	TRIAGELAB_INTEGRATION=1 $(GO) test -count=1 -timeout $(INTEGRATION_TIMEOUT) -v ./internal/investigation -run TestLiveInvestigation
 test-pause-integration:
 	TRIAGELAB_PAUSE_INTEGRATION=1 $(GO) test -count=1 -timeout 20m -v ./internal/investigation -run '^TestLiveInvestigationPauseResume$$'
 test-sandbox-integration:
@@ -74,6 +77,16 @@ test-demo-integration:
 	TRIAGELAB_DEMO_INTEGRATION=1 $(GO) test -count=1 -timeout 20m -v ./internal/investigation -run '^TestLiveMissingOrders$$'
 test-steer-integration:
 	TRIAGELAB_STEER_INTEGRATION=1 $(GO) test -count=1 -timeout 20m -v ./internal/investigation -run '^TestLiveInvestigationSteer$$'
+# The evaluation corpus. `make check` runs the authored cases' oracle steps on
+# this host's python3. The real upstream cases are third-party code: check
+# their pinned commits out, then run them on request or inside the pinned
+# sandbox image through Docker. See docs/corpus.md.
+corpus-checkout:
+	$(GO) run ./cmd/corpus
+test-corpus-oracle:
+	TRIAGELAB_CORPUS_ORACLE=1 $(GO) test -count=1 -v ./internal/corpus -run '^TestOracleReproducesExpectations$$'
+test-corpus-oracle-image:
+	TRIAGELAB_CORPUS_ORACLE=1 TRIAGELAB_CORPUS_IMAGE=default $(GO) test -count=1 -v ./internal/corpus -run '^TestOracleReproducesExpectations$$'
 manifest:
 	$(GO) run ./cmd/triagelab manifest
 demo:

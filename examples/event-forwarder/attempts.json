@@ -1,0 +1,19 @@
+{
+  "note": "Attempts for one batch, in the order the forwarder made them. 'timeout_after_accept' means the partner took the event but its acknowledgement never reached us.",
+  "events": {
+    "e-01": {"type": "order.created", "attempts_before_accept": 0},
+    "e-02": {"type": "order.created", "attempts_before_accept": 1},
+    "e-03": {"type": "order.paid", "attempts_before_accept": 0},
+    "e-04": {"type": "order.paid", "attempts_before_accept": 1},
+    "e-05": {"type": "order.shipped", "attempts_before_accept": 0}
+  },
+  "attempts": [
+    {"event": "e-01", "n": 1, "outcome": "accepted"},
+    {"event": "e-02", "n": 1, "outcome": "timeout_after_accept"},
+    {"event": "e-02", "n": 2, "outcome": "accepted"},
+    {"event": "e-03", "n": 1, "outcome": "accepted"},
+    {"event": "e-04", "n": 1, "outcome": "timeout_after_accept"},
+    {"event": "e-04", "n": 2, "outcome": "accepted"},
+    {"event": "e-05", "n": 1, "outcome": "accepted"}
+  ]
+}

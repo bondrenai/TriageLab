@@ -1,0 +1,7 @@
+{
+  "name": "morning-digest",
+  "time": "09:00",
+  "zone": "America/New_York",
+  "from": "2026-03-05",
+  "runs": 5
+}

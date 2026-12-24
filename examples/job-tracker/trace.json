@@ -1,0 +1,70 @@
+{
+ "batch": "2026-03-11T03:00Z",
+ "jobs": 4,
+ "workers": [
+  "w1",
+  "w2"
+ ],
+ "steps": [
+  {
+   "worker": "w1",
+   "op": "load",
+   "job": "j-1"
+  },
+  {
+   "worker": "w2",
+   "op": "load",
+   "job": "j-2"
+  },
+  {
+   "worker": "w1",
+   "op": "add",
+   "job": "j-1"
+  },
+  {
+   "worker": "w2",
+   "op": "add",
+   "job": "j-2"
+  },
+  {
+   "worker": "w1",
+   "op": "store",
+   "job": "j-1"
+  },
+  {
+   "worker": "w2",
+   "op": "store",
+   "job": "j-2"
+  },
+  {
+   "worker": "w1",
+   "op": "load",
+   "job": "j-3"
+  },
+  {
+   "worker": "w2",
+   "op": "load",
+   "job": "j-4"
+  },
+  {
+   "worker": "w1",
+   "op": "add",
+   "job": "j-3"
+  },
+  {
+   "worker": "w1",
+   "op": "store",
+   "job": "j-3"
+  },
+  {
+   "worker": "w2",
+   "op": "add",
+   "job": "j-4"
+  },
+  {
+   "worker": "w2",
+   "op": "store",
+   "job": "j-4"
+  }
+ ]
+}
