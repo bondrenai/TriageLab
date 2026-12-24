@@ -168,6 +168,11 @@ func TestExecuteChecksOutOnlySelectedUpstreamCases(t *testing.T) {
 	if code := execute(context.Background(), manifestPath, "sample-1", "", nil, read, &out, &errout); code != 0 {
 		t.Fatalf("selected case: exit %d %q", code, errout.String())
 	}
+	// A case name without -cases must not check out everything instead.
+	read.calls = 0
+	if code := execute(context.Background(), manifestPath, "", "", []string{"sample-1"}, read, &out, &errout); code != 2 || read.calls != 0 {
+		t.Fatalf("positional argument without -pin: exit %d, %d reads", code, read.calls)
+	}
 	if code := execute(context.Background(), manifestPath, "config-bug", "", nil, read, &out, &errout); code != 2 || !strings.Contains(errout.String(), "unknown corpus case") {
 		t.Fatalf("unknown case: exit %d %q", code, errout.String())
 	}
@@ -267,8 +272,11 @@ func TestGitReaderListsAndReadsOneCommit(t *testing.T) {
 	git("add", ".")
 	git("commit", "--quiet", "-m", "one")
 	commit := git("rev-parse", "HEAD")
-	git("clone", "--quiet", "--bare", work, filepath.Join(cache, "owner-project.git"))
 	read, ctx := gitReader{cache: cache}, context.Background()
+	git("clone", "--quiet", "--bare", work, read.directory("owner/project"))
+	if read.directory("foo-bar/baz") == read.directory("foo/bar-baz") {
+		t.Error("two repositories share one cache directory")
+	}
 	if files, err := read.list(ctx, "owner/project", commit, "pkg"); err != nil || !slices.Equal(files, []string{"pkg/core.py", "pkg/sub/util.py"}) {
 		t.Fatalf("list: %q %v", files, err)
 	}

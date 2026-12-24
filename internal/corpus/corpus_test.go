@@ -60,6 +60,19 @@ func TestManifestCasesIngest(t *testing.T) {
 				t.Errorf("%s: manifest %s would be uploaded with the case", entry.Name, manifest)
 			}
 		}
+		// issue.md is committed even for upstream cases, so these checks run
+		// without a checkout. The issue reaches the investigator, so it must not
+		// hand over the terms that score where the defect is.
+		description, err := os.ReadFile(filepath.Join(entry.Dir, "issue.md"))
+		if err != nil {
+			t.Errorf("%s: %v", entry.Name, err)
+			continue
+		}
+		for _, term := range entry.Localization {
+			if names(string(description), term) {
+				t.Errorf("%s: localization term %q appears in issue.md", entry.Name, term)
+			}
+		}
 		ready, problems, err := entry.CheckedOut()
 		if err != nil {
 			t.Errorf("%s: %v", entry.Name, err)
@@ -71,28 +84,12 @@ func TestManifestCasesIngest(t *testing.T) {
 			} else {
 				t.Errorf("%s: %s", entry.Name, strings.Join(problems, "; "))
 			}
-			// Committed files must still be ingestable on their own.
-			if _, err := os.Stat(filepath.Join(entry.Dir, "issue.md")); err != nil {
-				t.Errorf("%s: %v", entry.Name, err)
-			}
-			continue
-		}
-		description, err := os.ReadFile(filepath.Join(entry.Dir, "issue.md"))
-		if err != nil {
-			t.Errorf("%s: %v", entry.Name, err)
 			continue
 		}
 		c, err := casefile.Ingest(string(description), entry.Dir, nil, nil)
 		if err != nil {
 			t.Errorf("%s: ingestion refused the case: %v", entry.Name, err)
 			continue
-		}
-		// The issue reaches the investigator, so it must not hand over the
-		// terms that score where the defect is.
-		for _, term := range entry.Localization {
-			if names(string(description), term) {
-				t.Errorf("%s: localization term %q appears in issue.md", entry.Name, term)
-			}
 		}
 		if len(c.Attachments) < 2 {
 			t.Errorf("%s: expected the issue and at least one reproduction file, got %d files", entry.Name, len(c.Attachments))
