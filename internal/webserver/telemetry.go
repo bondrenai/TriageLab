@@ -3,6 +3,7 @@ package webserver
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -42,7 +43,7 @@ func (i *httpInstruments) request(method, route string, status int, seconds floa
 	}
 	attributes := []attribute.KeyValue{
 		attribute.String("route", route),
-		attribute.String("method", method),
+		attribute.String("method", methodLabel(method)),
 		attribute.Int("status", status),
 	}
 	i.requests.Add(context.Background(), 1, metric.WithAttributes(attributes...))
@@ -77,9 +78,38 @@ func (r *statusRecorder) statusCode() int {
 	return r.status
 }
 
-// routePattern collapses a request path to a fixed route label. Variable
-// segments (run and ticket identifiers) become {id}; every other segment is
-// part of a fixed route vocabulary.
+// apiRoutes is the fixed label vocabulary for API paths. A {name} segment
+// matches any single path segment.
+var apiRoutes = func() [][]string {
+	var routes [][]string
+	for _, route := range []string{
+		"/api/settings", "/api/runs", "/api/runs/{id}",
+		"/api/runs/{id}/report.json", "/api/runs/{id}/report.md", "/api/runs/{id}/chat",
+		"/api/runs/{id}/pause", "/api/runs/{id}/steer", "/api/runs/{id}/resume", "/api/runs/{id}/close",
+		"/api/runs/{id}/cancel", "/api/runs/{id}/cleanup", "/api/runs/{id}/ticket-note",
+		"/api/agents/status", "/api/agents/manifest", "/api/agents/definition",
+		"/api/models/status", "/api/models/manifest", "/api/models/definition",
+		"/api/mcp-servers/status", "/api/mcp-servers/manifest", "/api/mcp-servers/definition",
+		"/api/sandboxes/status", "/api/sandboxes/manifest", "/api/sandboxes/definition",
+		"/api/egress-policies/status", "/api/egress-policies/manifest", "/api/egress-policies/definition",
+		"/api/repositories", "/api/repositories/configmap", "/api/repositories/{id}", "/api/repositories/{id}/refs",
+		"/api/auth/session", "/api/auth/login", "/api/auth/logout",
+		"/api/auth/oidc/start", "/api/auth/oidc/callback", "/api/auth/admin/audit",
+		"/api/tickets",
+		"/api/tickets/c/{id}/procedure", "/api/tickets/c/{id}/procedure/validate-condition",
+		"/api/tickets/c/{id}/oauth/start",
+		"/api/tickets/c/{id}/{ref}/procedure-preview", "/api/tickets/c/{id}/{ref}/route",
+		"/api/tickets/c/{id}/{ref}/preview", "/api/tickets/c/{id}/{ref}/track", "/api/tickets/c/{id}/{ref}/refresh",
+		"/api/tickets/c/{id}/{ref}/clarify", "/api/tickets/c/{id}/{ref}/approve",
+		"/api/tickets/c/{id}/{ref}/pause", "/api/tickets/c/{id}/{ref}/resume",
+	} {
+		routes = append(routes, strings.Split(route, "/"))
+	}
+	return routes
+}()
+
+// routePattern collapses a request path to a fixed route label. No label
+// carries request text: a path outside the vocabulary becomes "/api/other".
 func routePattern(path string) string {
 	if path == "/mcp" {
 		return "/mcp"
@@ -91,50 +121,32 @@ func routePattern(path string) string {
 		path == auth.OAuthTokenPath || path == auth.OAuthRevocationPath {
 		return path
 	}
-	segments := strings.Split(strings.Trim(strings.TrimSuffix(path, "/"), "/"), "/")
-	if len(segments) < 2 || segments[0] != "api" {
+	if !strings.HasPrefix(path, "/api/") {
 		return "other"
 	}
-	switch {
-	case len(segments) == 2:
-		return "/" + strings.Join(segments, "/")
-	case segments[1] == "auth" && len(segments) == 3:
-		return "/" + strings.Join(segments, "/")
-	case segments[1] == "auth" && len(segments) >= 4 && segments[2] == "admin" && segments[3] == "users":
-		return "/api/auth/admin/users"
-	case segments[1] == "auth" && len(segments) >= 4 && segments[2] == "admin" && segments[3] == "clients":
-		return "/api/auth/admin/clients"
-	case segments[1] == "auth" && len(segments) == 4 && segments[2] == "oidc":
-		return "/api/auth/oidc/callback"
-	case segments[1] == "auth":
-		return "/api/auth/other"
-	case segments[1] == "runs" && len(segments) == 3:
-		return "/api/runs/{id}"
-	case segments[1] == "runs":
-		return "/api/runs/{id}/" + strings.Join(segments[3:], "/")
-	case segments[1] == "repositories" && len(segments) == 4 && segments[3] == "refs":
-		return "/api/repositories/{id}/refs"
-	case segments[1] == "repositories":
-		return "/api/repositories/{id}"
-	case segments[1] == "tickets" && len(segments) == 3:
-		return "/" + strings.Join(segments, "/")
-	case segments[1] == "tickets" && segments[2] == "connections":
-		return "/api/tickets/connections"
-	case segments[1] == "tickets" && segments[2] == "c" && len(segments) == 4:
-		return "/api/tickets/c/{id}/" + segments[3]
-	case segments[1] == "tickets" && segments[2] == "c" && len(segments) >= 5:
-		rest := segments[4:]
-		if rest[0] != "procedure" && rest[0] != "oauth" {
-			rest[0] = "{ref}"
+	path = strings.TrimSuffix(path, "/")
+	// Management routes report under their collection.
+	for _, collection := range []string{"/api/auth/admin/users", "/api/auth/admin/clients", "/api/tickets/connections"} {
+		if path == collection || strings.HasPrefix(path, collection+"/") {
+			return collection
 		}
-		return "/api/tickets/c/{id}/" + strings.Join(rest, "/")
-	case segments[1] == "tickets":
-		return "/api/tickets/other"
-	default:
-		if len(segments) == 3 {
-			return "/" + strings.Join(segments, "/")
-		}
-		// Unknown deeper API paths collapse so labels stay bounded.
-		return "/api/other"
 	}
+	segments := strings.Split(path, "/")
+	for _, route := range apiRoutes {
+		if slices.EqualFunc(route, segments, func(pattern, segment string) bool {
+			return pattern == segment || strings.HasPrefix(pattern, "{")
+		}) {
+			return strings.Join(route, "/")
+		}
+	}
+	return "/api/other"
+}
+
+// methodLabel bounds the method label, which HTTP lets a client invent.
+func methodLabel(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return method
+	}
+	return "other"
 }

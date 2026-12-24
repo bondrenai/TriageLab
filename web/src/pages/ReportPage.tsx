@@ -8,6 +8,7 @@ import { MarkdownBlocks, MarkdownInline } from "../components/markdown";
 import { InvestigationChat } from "../components/result-chat";
 import { useCancelRun, useCleanupRun, useCloseRun, usePauseRun, usePostTicketNote, useResumeRun, useRun, useSettings, useSteerRun } from "../hooks/use-investigations";
 import { useSession } from "../hooks/use-auth";
+import { retainedData } from "../lib/api-client";
 import { roleAtLeast } from "../lib/auth";
 import { caseTitle, elapsed, exampleReport, fileSize, formatDate, reportURL } from "../lib/investigations";
 import { buildWatchActivity, liveElapsed, resolveExpandedExperimentKeys, taskStateLabel, type WatchActivityItem } from "../lib/watch";
@@ -17,8 +18,14 @@ export function ReportPage({ example = false }: { example?: boolean }) {
   const { id = "" } = useParams();
   const query = useRun(example ? "" : id);
   if (!example && query.isPending) return <><PageTitle title="Investigation" back="Investigations" /><Loading /></>;
-  if (!example && query.isError) return <><PageTitle title="Investigation" back="Investigations" /><ErrorPlate title="Investigation could not load" error={query.error} action={<Button onClick={() => void query.refetch()}>Try again</Button>} /></>;
-  return <Report key={example ? "example" : id} report={example ? exampleReport : query.data!} example={example} />;
+  const report = example ? exampleReport : retainedData(query.data, query.error);
+  const retry = <Button disabled={query.isFetching} onClick={() => void query.refetch()}>Try again</Button>;
+  if (!report) return <><PageTitle title="Investigation" back="Investigations" /><ErrorPlate title="Investigation could not load" error={query.error} action={retry} /></>;
+  // The report stays mounted through a failed refresh so drafts and chosen files survive.
+  return <>
+    {!example && query.isError && <ErrorPlate title="Investigation could not refresh. Showing the last loaded report." error={query.error} action={retry} />}
+    <Report key={example ? "example" : id} report={report} example={example} />
+  </>;
 }
 
 function Report({ report: latest, example }: { report: InvestigationReport; example: boolean }) {

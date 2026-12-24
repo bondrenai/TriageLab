@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"net/http"
@@ -137,56 +138,113 @@ func tokenHash(token string) [sha256.Size]byte {
 	return sha256.Sum256([]byte(token))
 }
 
+const (
+	// freeLoginAttempts may fail in a row before an account is held.
+	freeLoginAttempts = 5
+	loginHoldBase     = 30 * time.Second
+	loginHoldMax      = 15 * time.Minute
+	// concurrentLogins bounds the password hashes computed at once for
+	// callers that have not signed in yet.
+	concurrentLogins = 2
+	// maxLoginNames bounds memory. Replacing every entry takes this many
+	// password hashes, which outlasts the longest hold.
+	maxLoginNames = 1 << 15
+)
+
 // LoginLimiter slows password guessing: after five consecutive failures an
 // account is held for a growing delay. It is memory-only and per-process.
+// Names that have no account are tracked in the same way, so a refusal does
+// not reveal which names exist.
 type LoginLimiter struct {
+	slots    chan struct{}
 	mu       sync.Mutex
 	attempts map[string]*loginAttempt
+	now      func() time.Time
 }
 
 type loginAttempt struct {
-	failures    int
-	blockedTill time.Time
+	failures int
+	// evaluating counts admitted attempts whose result is not known yet.
+	evaluating int
+	// heldUntil is the time of the last failure plus any hold it caused.
+	heldUntil time.Time
 }
 
 // NewLoginLimiter creates an empty limiter.
 func NewLoginLimiter() *LoginLimiter {
-	return &LoginLimiter{attempts: map[string]*loginAttempt{}}
+	return &LoginLimiter{slots: make(chan struct{}, concurrentLogins),
+		attempts: map[string]*loginAttempt{}, now: time.Now}
 }
 
-// Allowed reports whether a login attempt may proceed now.
-func (l *LoginLimiter) Allowed(username string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	attempt, ok := l.attempts[username]
-	return !ok || time.Now().After(attempt.blockedTill)
+// Attempt runs verify, which reports whether the sign-in succeeded, and
+// records its result. It returns false without running verify while the
+// account is held or its remaining attempts are already being evaluated. A
+// context that ends before verify can start returns an error and counts
+// nothing.
+func (l *LoginLimiter) Attempt(ctx context.Context, username string, verify func() bool) (bool, error) {
+	select {
+	case l.slots <- struct{}{}:
+		defer func() { <-l.slots }()
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	if !l.admit(username) {
+		return false, nil
+	}
+	succeeded := false
+	defer func() { l.record(username, succeeded) }()
+	succeeded = verify()
+	return true, nil
 }
 
-// RecordFailure extends the lockout after a failed attempt.
-func (l *LoginLimiter) RecordFailure(username string) {
+func (l *LoginLimiter) admit(username string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	attempt, ok := l.attempts[username]
 	if !ok {
-		attempt = &loginAttempt{}
-		if l.attempts == nil {
-			l.attempts = map[string]*loginAttempt{}
+		if len(l.attempts) >= maxLoginNames {
+			l.forgetOldestLocked()
 		}
+		attempt = &loginAttempt{}
 		l.attempts[username] = attempt
 	}
-	attempt.failures++
-	if attempt.failures >= 5 {
-		delay := time.Duration(1<<(attempt.failures-5)) * 30 * time.Second
-		if delay > 15*time.Minute {
-			delay = 15 * time.Minute
+	// After a hold ends, one attempt at a time decides whether it returns.
+	if l.now().Before(attempt.heldUntil) || attempt.evaluating >= max(1, freeLoginAttempts-attempt.failures) {
+		return false
+	}
+	attempt.evaluating++
+	return true
+}
+
+func (l *LoginLimiter) record(username string, succeeded bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	attempt := l.attempts[username]
+	attempt.evaluating--
+	if succeeded {
+		attempt.failures, attempt.heldUntil = 0, time.Time{}
+		if attempt.evaluating == 0 {
+			delete(l.attempts, username)
 		}
-		attempt.blockedTill = time.Now().Add(delay)
+		return
+	}
+	attempt.failures++
+	attempt.heldUntil = l.now()
+	if extra := attempt.failures - freeLoginAttempts; extra >= 0 {
+		// Five doublings already exceed the maximum; more would overflow.
+		attempt.heldUntil = attempt.heldUntil.Add(min(loginHoldBase<<min(extra, 5), loginHoldMax))
 	}
 }
 
-// RecordSuccess clears failure state for an account.
-func (l *LoginLimiter) RecordSuccess(username string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.attempts, username)
+// forgetOldestLocked drops the entry whose hold or last failure is furthest
+// in the past, so a flood of other names cannot end a hold early.
+func (l *LoginLimiter) forgetOldestLocked() {
+	oldest := ""
+	var heldUntil time.Time
+	for name, attempt := range l.attempts {
+		if attempt.evaluating == 0 && (oldest == "" || attempt.heldUntil.Before(heldUntil)) {
+			oldest, heldUntil = name, attempt.heldUntil
+		}
+	}
+	delete(l.attempts, oldest)
 }

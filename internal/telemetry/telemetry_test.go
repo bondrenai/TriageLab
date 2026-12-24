@@ -185,7 +185,6 @@ func TestSetupHeadersErrors(t *testing.T) {
 	cases := []struct {
 		name, env, value, wantErr string
 	}{
-		{name: "unset variable", env: "TL_UNSET", value: "", wantErr: "empty or unset"},
 		{name: "malformed line", env: "TL_MALFORMED", value: "no-colon-line", wantErr: "one 'Name: value' pair"},
 		{name: "header value with newline", env: "TL_CTRL", value: "X-A: ok\nX-B: bad\tvalue", wantErr: "one 'Name: value' pair"},
 	}
@@ -200,6 +199,25 @@ func TestSetupHeadersErrors(t *testing.T) {
 				t.Fatalf("want error containing %q, got %v", tc.wantErr, err)
 			}
 		})
+	}
+}
+
+func TestUnsetHeadersVariableIsAnErrorAndAnEmptyOneMeansNoHeaders(t *testing.T) {
+	config := Config{HeadersEnv: "TL_HEADERS"}
+	t.Setenv("TL_HEADERS", "")
+	for _, value := range []string{"", "\n"} {
+		if err := os.Setenv("TL_HEADERS", value); err != nil {
+			t.Fatal(err)
+		}
+		if headers, err := headersFromEnv(config); err != nil || len(headers) != 0 {
+			t.Fatalf("value %q: headers=%v err=%v", value, headers, err)
+		}
+	}
+	if err := os.Unsetenv("TL_HEADERS"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := headersFromEnv(config); err == nil || !strings.Contains(err.Error(), "TL_HEADERS is not set") {
+		t.Fatalf("unset variable: %v", err)
 	}
 }
 

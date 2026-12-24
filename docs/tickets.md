@@ -13,9 +13,11 @@ The workspace can keep several sources connected at once (up to eight), each
 with its own tracked cases and procedures. Credentials stay on the server:
 Zendesk authorizes through its browser OAuth flow, and the other sources
 either store a token pasted by the admin or read one from a named environment
-variable. Connections persist in `<output>/.tickets/registry.json` (mode
+variable. That variable must be the source's own: the workspace's kagent, MCP,
+chat, and sign-in credentials are refused. Connections persist in `<output>/.tickets/registry.json` (mode
 0600) and reopen on restart. Changing a connection's account or repository
-resets that connection's tracked cases after an explicit confirmation.
+resets that connection's tracked cases after an explicit confirmation and
+requires the token again.
 
 1. In Zendesk Admin Center, open **Apps and integrations → APIs → OAuth clients**.
    Create a [Public client](https://developer.zendesk.com/documentation/authentication/oauth-migration/#setting-up-an-oauth-client)
@@ -93,8 +95,9 @@ refreshes can send narrower questions if the newest public message is from
 the requester. Zendesk applies the account's notification rules. The configured
 `max_questions` (1–3 when enabled) limits send attempts per ticket. An identical
 question is not repeated, and a reply with no progress is routed for review.
-A change detected by Zendesk's safe update is shown as a conflict; a timeout or
-other uncertain result is held for manual inspection and never automatically
+A change detected by Zendesk's safe update is shown as a conflict. A failure
+before sending can be tried again; a timeout, a reply that Zendesk stored as
+private, or another uncertain result is held for manual inspection and never automatically
 resent. See [Zendesk safe updates](https://developer.zendesk.com/documentation/ticketing/managing-tickets/creating-and-updating-tickets/#protecting-against-ticket-update-collisions).
 
 Every clarification draft passes an output sanitizer before it can be sent. A

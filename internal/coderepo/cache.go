@@ -62,9 +62,10 @@ func (s *bundleCache) directory(p *repositoryPlan) string {
 }
 
 // identity names a bundle by commit and path filters, so a changed filter or
-// file limit can never reuse an older bundle.
+// file limit can never reuse an older bundle. The version covers the meaning
+// of the filters.
 func identity(p *repositoryPlan) string {
-	descriptor := sha256.Sum256([]byte(fmt.Sprintf("v1\x00%s\x00%s\x00%d", strings.Join(p.entry.Include, "\x1f"), strings.Join(p.entry.Exclude, "\x1f"), MaxFileBytes)))
+	descriptor := sha256.Sum256([]byte(fmt.Sprintf("v2\x00%s\x00%s\x00%d", strings.Join(p.entry.Include, "\x1f"), strings.Join(p.entry.Exclude, "\x1f"), MaxFileBytes)))
 	return p.commit + "." + hex.EncodeToString(descriptor[:8])
 }
 

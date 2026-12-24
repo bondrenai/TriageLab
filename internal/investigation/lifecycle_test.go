@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/bondrenai/TriageLab/internal/casefile"
 	"github.com/bondrenai/TriageLab/internal/kagent"
@@ -47,6 +50,7 @@ func (f *lifecycleFixture) CallTool(ctx context.Context, name string, args map[s
 		}
 		if name == "invoke_agent" {
 			f.invocations++
+			f.task = fmt.Sprintf("task-%d", f.invocations)
 			f.state = "TASK_STATE_WORKING"
 		}
 		f.cancel()
@@ -81,8 +85,9 @@ func (f *lifecycleFixture) CallTool(ctx context.Context, name string, args map[s
 		if f.invokeError != nil {
 			return nil, f.invokeError
 		}
+		f.task = fmt.Sprintf("task-%d", f.invocations)
 		f.state = "TASK_STATE_COMPLETED"
-		return map[string]any{"session_id": "session", "task_id": "task"}, nil
+		return map[string]any{"session_id": "session", "task_id": f.task}, nil
 	case "get_session":
 		if f.onFirstPoll != nil {
 			callback := f.onFirstPoll
@@ -962,5 +967,231 @@ func TestSteerDigestRoundTripsIngestMetadata(t *testing.T) {
 	}
 	if r.Continuation == nil || r.Continuation.Source["kind"] != "upload" {
 		t.Fatalf("steered continuation lost source metadata: %+v", r.Continuation)
+	}
+}
+
+// hookedBackend runs a callback before or after a named tool call.
+type hookedBackend struct {
+	*lifecycleFixture
+	before, after map[string]func()
+}
+
+func (f *hookedBackend) CallTool(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
+	if hook := f.before[name]; hook != nil {
+		hook()
+	}
+	value, err := f.lifecycleFixture.CallTool(ctx, name, args)
+	if hook := f.after[name]; hook != nil {
+		hook()
+	}
+	return value, err
+}
+
+func TestCloseKeepsTheResultOfAFinishedRun(t *testing.T) {
+	for _, status := range []Status{StatusCompleted, StatusError} {
+		t.Run(string(status), func(t *testing.T) {
+			f := newFixture()
+			if status == StatusError {
+				f.state = "TASK_STATE_FAILED"
+			}
+			f.deleteFailures["delete_sandbox"] = 3
+			finished, dir, _ := runFixture(t, f)
+			state, err := LoadState(dir)
+			if err != nil || state.Phase != "closing" || finished.Status != status {
+				t.Fatalf("status=%s state=%+v err=%v", finished.Status, state, err)
+			}
+			i := Investigator{Client: f, Config: fixtureConfig()}
+			if _, err := i.Close(context.Background(), dir); err != nil {
+				t.Fatal(err)
+			}
+			state, err = LoadState(dir)
+			if err != nil || state.Phase != "closed" {
+				t.Fatalf("state=%+v err=%v", state, err)
+			}
+			saved, err := loadReport(filepath.Join(dir, "report.json"), &state, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if saved.Status != status || saved.Outcome != finished.Outcome || !saved.FinishedAt.Equal(*finished.FinishedAt) || !saved.Cleanup.SandboxDeleted {
+				t.Fatalf("close changed the result: status=%s outcome=%s finished=%v cleanup=%+v", saved.Status, saved.Outcome, saved.FinishedAt, saved.Cleanup)
+			}
+		})
+	}
+}
+
+func TestFailedSteerDoesNotInheritThePreviousRound(t *testing.T) {
+	f := newLifecycleFixture()
+	f.missing = false
+	f.state = "TASK_STATE_WORKING"
+	f.invokeError = &kagent.Error{Kind: "tool", Message: "invocation refused"}
+	dir := t.TempDir()
+	f.onFirstPoll = func() error {
+		return RequestSteer(dir, casefile.Case{Description: "Inspect config.yaml instead"}, "operator")
+	}
+	i := &Investigator{Client: f, Config: fixtureConfig()}
+	r, err := i.Run(context.Background(), casefile.Case{ID: "refused-steer", Description: "Original problem"}, dir)
+	if err == nil || r.Status != StatusError || r.Round != 2 || f.invocations != 1 {
+		t.Fatalf("report=%+v err=%v", r, err)
+	}
+	if first := r.Rounds[0]; first.taskID() != "task" || len(first.Experiments) != 2 {
+		t.Fatalf("round 1 lost its evidence: %+v", first)
+	}
+	state, err := LoadState(dir)
+	if err != nil || state.TaskID != "" || state.Phase != "closed" {
+		t.Fatalf("state=%+v err=%v", state, err)
+	}
+	archived, err := loadReport(filepath.Join(roundDir(dir, 2), "report.json"), &state, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, round := range []*Report{r, archived} {
+		if round.taskID() != "" || len(round.Experiments) != 0 || len(round.ToolCalls) != 0 {
+			t.Fatalf("round 2 claims round 1's evidence: %+v", round)
+		}
+	}
+	cancels := 0
+	for _, operation := range f.operations {
+		if operation == "cancel_task" {
+			cancels++
+		}
+	}
+	if cancels != 1 {
+		t.Fatalf("canceled %d times, want only round 1's active task", cancels)
+	}
+}
+
+func steerableConfig() Config {
+	config := fixtureConfig()
+	config.InvestigationTimeout, config.ProcessTimeout, config.RequestTimeout = 600, 60, 20
+	config.SandboxTTL, config.PollInterval = 900, 10
+	return config
+}
+
+func TestSteeredRoundEndsBeforeItsSandboxExpires(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newLifecycleFixture()
+		f.missing = false
+		f.state = "TASK_STATE_WORKING"
+		dir := t.TempDir()
+		f.onFirstPoll = func() error {
+			time.Sleep(400 * time.Second)
+			return RequestSteer(dir, casefile.Case{Description: "Inspect config.yaml instead"}, "operator")
+		}
+		backend := &hookedBackend{lifecycleFixture: f, after: map[string]func(){"invoke_agent": func() { f.state = "TASK_STATE_WORKING" }}}
+		start := time.Now()
+		i := &Investigator{Client: backend, Config: steerableConfig()}
+		r, err := i.Run(context.Background(), casefile.Case{ID: "late-steer", Description: "Original problem"}, dir)
+		if !errors.Is(err, context.DeadlineExceeded) || r.Status != StatusTimedOut || r.Round != 2 {
+			t.Fatalf("report=%+v err=%v", r, err)
+		}
+		if elapsed := time.Since(start); elapsed < 850*time.Second || elapsed > 900*time.Second {
+			t.Fatalf("round 2 ended %s after a sandbox with a 900s lifetime was created", elapsed)
+		}
+	})
+}
+
+func TestSteerIsRefusedWhenTheSandboxIsAboutToExpire(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newLifecycleFixture()
+		f.missing = false
+		f.state = "TASK_STATE_WORKING"
+		dir := t.TempDir()
+		var refused error
+		f.onFirstPoll = func() error {
+			time.Sleep(560 * time.Second)
+			refused = RequestSteer(dir, casefile.Case{Description: "Inspect config.yaml instead"}, "operator")
+			f.state = "TASK_STATE_COMPLETED"
+			return nil
+		}
+		config := steerableConfig()
+		config.SandboxTTL = 640
+		i := &Investigator{Client: f, Config: config}
+		r, err := i.Run(context.Background(), casefile.Case{ID: "refused-late-steer", Description: "Original problem"}, dir)
+		if refused == nil || !strings.Contains(refused.Error(), "sandbox lifetime") {
+			t.Fatalf("late steer: %v", refused)
+		}
+		if err != nil || r.Status != StatusCompleted || r.Round != 1 {
+			t.Fatalf("refused steer disturbed the run: report=%+v err=%v", r, err)
+		}
+	})
+}
+
+func TestResumeRenewsTheLifetimeAvailableToSteering(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newLifecycleFixture()
+		i, dir, _ := startPaused(t, f)
+		time.Sleep(24 * time.Hour)
+		f.noExperiments, f.missing = true, false
+		// The first session read only verifies the retained session.
+		f.onFirstPoll = func() error {
+			f.onFirstPoll = func() error {
+				return RequestSteer(dir, casefile.Case{Description: "Inspect config.yaml instead"}, "operator")
+			}
+			return nil
+		}
+		r, err := i.Resume(context.Background(), casefile.Case{Description: "Additional information"}, dir)
+		if err != nil || r.Status != StatusCompleted || r.Round != 3 {
+			t.Fatalf("report=%+v err=%v", r, err)
+		}
+	})
+}
+
+func TestJournalAcceptsOnlyTheRetiredRepositoryTemplate(t *testing.T) {
+	f := newLifecycleFixture()
+	i, dir, _ := startPaused(t, f)
+	name := filepath.Join(dir, "lifecycle.json")
+	journal, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, member := range []string{`"config": {"unknown_setting": "x",`, `"unknown_member": "x", "config": {`, `"repository_template": "x", "config": {`} {
+		if err := os.WriteFile(name, []byte(strings.Replace(string(journal), `"config": {`, member, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadState(dir); err == nil {
+			t.Fatalf("journal with %s accepted", member)
+		}
+	}
+	if err := os.WriteFile(name, []byte(strings.Replace(string(journal), `"config": {`, `"config": {"repository_template": "triagelab-code-search",`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := i.Close(context.Background(), dir)
+	if err != nil || r.Status != StatusClosed || !r.Cleanup.SandboxDeleted || !r.Cleanup.SessionDeleted {
+		t.Fatalf("result=%+v err=%v", r, err)
+	}
+}
+
+func TestRequestsAreRefusedOnceCleanupBegins(t *testing.T) {
+	for _, resumed := range []bool{false, true} {
+		t.Run(strBool(resumed), func(t *testing.T) {
+			f := newLifecycleFixture()
+			dir := t.TempDir()
+			staged := filepath.Join(dir, "steer-request.json")
+			var pause, steer error
+			backend := &hookedBackend{lifecycleFixture: f, before: map[string]func(){"delete_session": func() {
+				pause = RequestPause(dir)
+				steer = RequestSteer(dir, casefile.Case{Description: "Inspect config.yaml instead"}, "operator")
+				// A request accepted just before cleanup may still land here.
+				if err := os.WriteFile(staged, []byte("{}"), 0o600); err != nil {
+					t.Error(err)
+				}
+			}}}
+			i := &Investigator{Client: backend, Config: fixtureConfig()}
+			f.missing = resumed
+			r, err := i.Run(context.Background(), casefile.Case{ID: "late-request", Description: "Original problem"}, dir)
+			if resumed && err == nil {
+				f.noExperiments, f.missing = true, false
+				r, err = i.Resume(context.Background(), casefile.Case{Description: "Additional information"}, dir)
+			}
+			if err != nil || r.Status != StatusCompleted {
+				t.Fatalf("report=%+v err=%v", r, err)
+			}
+			if pause == nil || steer == nil || !strings.Contains(pause.Error(), "only an active") || !strings.Contains(steer.Error(), "only an active") {
+				t.Fatalf("accepted during cleanup: pause=%v steer=%v", pause, steer)
+			}
+			if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("staged steering was left behind: %v", err)
+			}
+		})
 	}
 }

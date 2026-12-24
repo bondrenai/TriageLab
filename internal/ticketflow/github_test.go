@@ -103,6 +103,26 @@ func TestGitHubReadsIssueBodyCommentsAndProvenance(t *testing.T) {
 	}
 }
 
+func TestGitHubLoginForms(t *testing.T) {
+	for login, want := range map[string]bool{
+		"octocat": true, "octo-cat": true, "dependabot[bot]": true,
+		// Enterprise Managed Users carry their enterprise's short code.
+		"mona_acme": true, "jane-doe_contoso": true, "acme_admin": true,
+		"": false, "_acme": false, "mona_": false, "mona_acme_two": false, "mona_ac-me": false,
+		"mona_acme[bot]": false, "mona/acme": false, "mona acme": false,
+	} {
+		if got := validGitHubUser(githubUser{ID: 10, Login: login}); got != want {
+			t.Errorf("login %q valid=%v, want %v", login, got, want)
+		}
+	}
+	f := newGitHubFixture(t)
+	f.issue["user"] = map[string]any{"id": 10, "login": "mona_acme"}
+	s, err := f.source.read(t.Context(), 42)
+	if err != nil || s.Ticket.RequesterProfile.URL != "https://github.com/mona_acme" {
+		t.Fatalf("managed user issue: %+v, %v", s.Ticket, err)
+	}
+}
+
 func TestGitHubConfirmDetectsCommentEditsAndDeletions(t *testing.T) {
 	for _, change := range []string{"body", "updated", "deleted", "author", "issue body", "label"} {
 		t.Run(change, func(t *testing.T) {

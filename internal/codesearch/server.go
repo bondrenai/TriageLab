@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -27,6 +28,11 @@ const (
 	// Two pinned commits of a large repository, or many small ones, stay ready.
 	maxCachedText    = 2 * coderepo.MaxRepositoryBytes
 	maxCachedIndexes = 8
+	// Estimated heap. 320 MiB of Go source needs about 130 MiB. Two indexes at
+	// the limit and a third build peaked at 1.8 GiB resident with the rendered
+	// manifest's GOMEMLIMIT, so measure before raising either.
+	maxIndexMemory   = 512 << 20
+	maxCachedMemory  = 2 * maxIndexMemory
 	maxQueriesPerReq = 4
 	maxPathBytes     = 1024
 	maxQueryBytes    = 512
@@ -62,6 +68,7 @@ type Server struct {
 	cacheDir   string
 	fetcher    Fetcher
 	wait       time.Duration
+	maxMemory  int64         // of one index
 	building   chan struct{} // holds one token, so peak memory is one build
 
 	mu         sync.Mutex
@@ -73,8 +80,11 @@ type Server struct {
 	useCounter uint64
 }
 
+// cacheEntry is a finished build: an index, or the refusal of a commit that
+// can never be indexed within the memory limit.
 type cacheEntry struct {
 	index   *RepoIndex
+	err     error
 	lastUse uint64
 }
 
@@ -103,6 +113,7 @@ func NewServer(configPath, cacheDir string, fetcher Fetcher) (*Server, error) {
 		cacheDir:   cacheDir,
 		fetcher:    fetcher,
 		wait:       indexWait,
+		maxMemory:  maxIndexMemory,
 		building:   make(chan struct{}, 1),
 		byRepo:     map[string]coderepo.Entry{},
 		indexes:    map[string]*cacheEntry{},
@@ -219,7 +230,7 @@ func (s *Server) loadIndex(ctx context.Context, entry coderepo.Entry, ref, hint 
 		s.useCounter++
 		cached.lastUse = s.useCounter
 		s.mu.Unlock()
-		return cached.index, nil
+		return cached.index, cached.err
 	}
 	flight, ok := s.inflight[key]
 	if !ok {
@@ -250,9 +261,9 @@ func (s *Server) build(key string, flight *inflightLoad, entry coderepo.Entry, c
 	defer s.mu.Unlock()
 	flight.index, flight.err = idx, accessHint(entry, err)
 	delete(s.inflight, key)
-	if err == nil {
+	if err == nil || errors.Is(err, errIndexTooLarge) {
 		s.useCounter++
-		s.indexes[key] = &cacheEntry{index: idx, lastUse: s.useCounter}
+		s.indexes[key] = &cacheEntry{index: idx, err: err, lastUse: s.useCounter}
 		s.evictLocked()
 	}
 	close(flight.done)
@@ -267,19 +278,22 @@ func accessHint(entry coderepo.Entry, err error) error {
 	return fmt.Errorf("%w; a private repository needs token_env and a Kubernetes Secret on the code-search server", err)
 }
 
-// evictLocked drops the least recently used indexes past either bound. The
+// evictLocked drops the least recently used indexes past any bound. The
 // index just used always stays.
 func (s *Server) evictLocked() {
 	for len(s.indexes) > 1 {
 		var oldest string
-		var text int64
+		var text, memory int64
 		for key, entry := range s.indexes {
-			text += entry.index.textBytes
+			if entry.index != nil {
+				text += entry.index.textBytes
+				memory += entry.index.memory()
+			}
 			if oldest == "" || entry.lastUse < s.indexes[oldest].lastUse {
 				oldest = key
 			}
 		}
-		if len(s.indexes) <= maxCachedIndexes && text <= maxCachedText {
+		if len(s.indexes) <= maxCachedIndexes && text <= maxCachedText && memory <= maxCachedMemory {
 			return
 		}
 		delete(s.indexes, oldest)
@@ -299,7 +313,7 @@ func (s *Server) fetchAndIndex(ctx context.Context, entry coderepo.Entry, commit
 		return nil, errors.New("unexpected snapshot count")
 	}
 	snap := snapshots[0]
-	return BuildIndex(s.cacheDir, snap.Metadata, func(add func(coderepo.File) error) error {
+	return BuildIndex(s.cacheDir, s.maxMemory, snap.Metadata, func(add func(coderepo.File) error) error {
 		if snap.Bundle != nil {
 			if err := coderepo.ReadBundle(snap.Bundle.Path, snap.Bundle.SHA256, add); err != nil {
 				return fmt.Errorf("read cached repository bundle: %w", err)
@@ -313,6 +327,17 @@ func (s *Server) fetchAndIndex(ctx context.Context, entry coderepo.Entry, commit
 		}
 		return nil
 	})
+}
+
+// CheckPath reports whether Handler can serve the MCP endpoint at mcpPath. An
+// unusable http.ServeMux pattern panics.
+func CheckPath(mcpPath string) error {
+	if !strings.HasPrefix(mcpPath, "/") || strings.ContainsAny(mcpPath, " \t\r\n?#{}") ||
+		strings.Contains(mcpPath, "//") ||
+		path.Clean(mcpPath) != "/"+strings.Trim(mcpPath, "/") || mcpPath == "/healthz" {
+		return errors.New("the MCP endpoint must be a clean absolute URL path other than /healthz")
+	}
+	return nil
 }
 
 // Handler returns the HTTP mux exposing the MCP Streamable HTTP endpoint and /healthz.
@@ -618,8 +643,11 @@ func (s *Server) handleReadCode(ctx context.Context, input ReadCodeInput) (any, 
 	if err != nil {
 		return nil, err
 	}
+	if !ok && idx.Mode == coderepo.ModeSample {
+		return nil, fmt.Errorf("file %q is outside the indexed sample of this large repository and may still exist in the commit; use find_files to list the sampled paths", filePath)
+	}
 	if !ok {
-		return nil, fmt.Errorf("file %q is not present in the indexed commit; use find_files to inspect available paths", filePath)
+		return nil, fmt.Errorf("file %q is not indexed: the commit does not have it, or it is excluded, binary, or larger than 256 KiB; use find_files to inspect available paths", filePath)
 	}
 	return res, nil
 }

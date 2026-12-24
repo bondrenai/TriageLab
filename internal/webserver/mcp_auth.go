@@ -117,6 +117,9 @@ func (s *Server) EnableMCP(config MCPConfig) error {
 	}
 	s.mcp = access
 	s.secrets = append(s.secrets, secrets...)
+	for _, p := range config.Principals {
+		s.reservedEnv = append(s.reservedEnv, p.TokenEnv)
+	}
 	return nil
 }
 

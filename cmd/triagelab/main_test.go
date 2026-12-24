@@ -28,6 +28,24 @@ func TestUsageAndInputErrors(t *testing.T) {
 	}
 }
 
+func TestCodeSearchRefusesAnUnusableEndpointPath(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "repositories.json")
+	if err := os.WriteFile(config, []byte(`{"repositories":[{"id":"11111111","repository":"acme/app"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	for path, want := range map[string]int{
+		"/mcp": 0, "/code/search/": 0, "mcp": 2, "/healthz": 2, "GET /mcp": 2, "example.com/mcp": 2, "/{": 2, "/a//b": 2,
+	} {
+		var out, stderr bytes.Buffer
+		code := run(stopped, []string{"code-search-mcp", "--config", config, "--cache", t.TempDir(), "--listen", "127.0.0.1:0", "--path", path}, &out, &stderr)
+		if code != want || want == 2 && (out.Len() != 0 || !strings.Contains(stderr.String(), "--path")) {
+			t.Errorf("--path %q: exit=%d stdout=%q stderr=%q", path, code, out.String(), stderr.String())
+		}
+	}
+}
+
 func TestInitialReportPersistenceFailureReturnsInfrastructureErrorWithoutNetwork(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -352,6 +370,18 @@ func TestUserCommandFlagsAndPositionalArgs(t *testing.T) {
 	}
 	if code, _, errout := runUser("password-456\n", "set-password", "--username", "alice", "--password-stdin"); code != 0 {
 		t.Fatalf("set-password failed: %d %s", code, errout)
+	}
+	// An empty pipe is a failed password, not a request to remove one.
+	for _, args := range [][]string{
+		{"set-password", "--username", "alice", "--password-stdin"},
+		{"add", "--username", "bob", "--role", "viewer", "--password-stdin"},
+	} {
+		if code, out, errout := runUser(" \n", args...); code != 2 || out != "" || !strings.Contains(errout, "empty") {
+			t.Fatalf("%v with an empty password: %d %q %q", args, code, out, errout)
+		}
+	}
+	if _, out, _ := runUser("", "list"); strings.Contains(out, "none") || strings.Contains(out, "bob") {
+		t.Fatalf("an empty password changed the accounts:\n%s", out)
 	}
 	if code, _, errout := runUser("", "remove", "--username", "alice"); code != 0 {
 		t.Fatalf("remove failed: %d %s", code, errout)

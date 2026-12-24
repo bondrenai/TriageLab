@@ -184,7 +184,7 @@ func (f *Flow) validateProcedure(p Procedure) error {
 		len(p.Routes) > 20 {
 		return ErrInvalidProcedure
 	}
-	if (f.provider == "github" || f.provider == "gitlab" || f.provider == "linear" || f.provider == "bondren") && (len(policy.Priorities) != 0 || policy.FieldID != 0) {
+	if (f.provider == "github" || f.provider == "gitlab" || f.provider == "linear" || f.provider == "bondren" || f.provider == "jira") && (len(policy.Priorities) != 0 || policy.FieldID != 0) {
 		return ErrInvalidProcedure
 	}
 	for _, priority := range policy.Priorities {

@@ -140,12 +140,14 @@ func decodeOutput(output, into any) bool {
 	return json.Unmarshal([]byte(text), into) == nil
 }
 
-// On repository-enabled runs, summarize direct source-file read tool responses
-// so private source bodies are not copied verbatim into saved JSON reports. A
-// code search keeps where it looked and what it found, without the excerpts.
-func summarizeCodeReads(calls []kagent.ToolCall) {
+// summarizeCodeReads replaces code-search responses, so private source bodies
+// are not copied verbatim into saved JSON reports. A search keeps where it
+// looked and what it found, without the excerpts. Repository-enabled runs
+// summarize direct sandbox file reads as well.
+func summarizeCodeReads(calls []kagent.ToolCall, repositoryRun bool) {
 	for index, call := range calls {
-		if call.Pending || call.Response == nil || !slices.Contains([]string{"read_code", "read_sandbox_file", "search_code"}, call.Name) {
+		source := call.Name == "read_code" || call.Name == "search_code" || repositoryRun && call.Name == "read_sandbox_file"
+		if call.Pending || call.Response == nil || !source {
 			continue
 		}
 		body, err := json.Marshal(call.Response)

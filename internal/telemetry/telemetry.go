@@ -220,12 +220,15 @@ func Logger() *slog.Logger { return logger.Load() }
 // headersFromEnv reads newline-separated "Name: value" header lines from the
 // environment variable named by headers_env, mirroring the token_env
 // indirection used for credentials. Header values never enter configuration
-// files or Helm values.
+// files or Helm values. A variable that is set but empty means no headers.
 func headersFromEnv(c Config) (map[string]string, error) {
 	if c.HeadersEnv == "" {
 		return nil, nil
 	}
-	value := os.Getenv(c.HeadersEnv)
+	value, set := os.LookupEnv(c.HeadersEnv)
+	if !set {
+		return nil, fmt.Errorf("telemetry headers environment variable %s is not set; set it empty to send no headers", c.HeadersEnv)
+	}
 	headers := map[string]string{}
 	for _, line := range strings.Split(value, "\n") {
 		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
@@ -238,9 +241,6 @@ func headersFromEnv(c Config) (map[string]string, error) {
 			return nil, fmt.Errorf("telemetry headers must be one 'Name: value' pair per line in %s", c.HeadersEnv)
 		}
 		headers[name] = val
-	}
-	if len(headers) == 0 {
-		return nil, fmt.Errorf("telemetry headers environment variable %s is empty or unset", c.HeadersEnv)
 	}
 	return headers, nil
 }

@@ -164,7 +164,7 @@ func (c *Client) Snapshot(ctx context.Context) (Snapshot, error) {
 				Metadata         Metadata
 			}
 			if json.Unmarshal(raw, &object) != nil || object.APIVersion != APIVersion ||
-				object.Metadata.Namespace != c.config.Namespace || !namePattern.MatchString(object.Metadata.Name) ||
+				object.Metadata.Namespace != c.config.Namespace || object.Metadata.Name == "" ||
 				object.Metadata.UID == "" || object.Metadata.ResourceVersion == "" || object.Metadata.Generation < 1 || seen[object.Metadata.Name] {
 				return result, errors.New("invalid GitOps resource metadata")
 			}
@@ -188,7 +188,13 @@ func (c *Client) Snapshot(ctx context.Context) (Snapshot, error) {
 			}
 		}
 	}
-	if len(result.Connections) > 8 {
+	named := 0
+	for _, connection := range result.Connections {
+		if connection.ValidName() {
+			named++
+		}
+	}
+	if named > 8 {
 		return result, errors.New("GitOps supports at most eight connections per workspace")
 	}
 	return result, nil
@@ -228,5 +234,5 @@ func (c *Client) SetStatus(ctx context.Context, object Connection, status Status
 	// recreated object) as reconciled. Conflicts are retried on the next poll.
 	body, _ := json.Marshal(map[string]any{"metadata": map[string]string{
 		"uid": object.Metadata.UID, "resourceVersion": object.Metadata.ResourceVersion}, "status": status})
-	return c.request(ctx, http.MethodPatch, c.collection("ticketconnections")+"/"+object.Metadata.Name+"/status", body, nil)
+	return c.request(ctx, http.MethodPatch, c.collection("ticketconnections")+"/"+url.PathEscape(object.Metadata.Name)+"/status", body, nil)
 }

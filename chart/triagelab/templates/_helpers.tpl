@@ -97,7 +97,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if and (not .Values.token.secretName) .Values.token.create (not .Values.token.value) -}}
 {{- fail "token.create requires token.value, or set token.secretName instead" -}}
 {{- end -}}
-{{- if and .Values.tickets.enabled .Values.tickets.config.token_env (not (or .Values.tickets.token.secretName .Values.tickets.token.create)) -}}
+{{- if and .Values.tickets.enabled .Values.tickets.config.token_env (not (or .Values.tickets.token.secretName (and .Values.tickets.token.create .Values.tickets.token.value))) -}}
 {{- fail "tickets.config.token_env requires tickets.token.secretName or tickets.token.create with a value" -}}
 {{- end -}}
 {{- if and .Values.auth.enabled (not .Values.auth.config) -}}
@@ -109,7 +109,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if and .Values.telemetry.enabled (not .Values.telemetry.config) -}}
 {{- fail "telemetry.enabled requires telemetry.config" -}}
 {{- end -}}
-{{- if and .Values.telemetry.enabled .Values.telemetry.config.headers_env (not (or .Values.telemetry.headers.secretName .Values.telemetry.headers.create)) -}}
+{{- if and .Values.telemetry.enabled .Values.telemetry.config.headers_env (not (or .Values.telemetry.headers.secretName (and .Values.telemetry.headers.create .Values.telemetry.headers.value))) -}}
 {{- fail "telemetry.config.headers_env requires telemetry.headers.secretName or telemetry.headers.create with a value" -}}
 {{- end -}}
 {{- end -}}

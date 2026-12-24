@@ -29,6 +29,9 @@ func tarball(t *testing.T, entries ...fixtureEntry) []byte {
 			kind = tar.TypeReg
 		}
 		h := &tar.Header{Name: e.path, Mode: 0o644, Typeflag: kind, Size: int64(len(e.content))}
+		if kind == tar.TypeXGlobalHeader {
+			h = &tar.Header{Typeflag: kind, PAXRecords: map[string]string{"comment": testCommit}}
+		}
 		if kind == tar.TypeSymlink || kind == tar.TypeLink {
 			h.Linkname = "/outside"
 		}
@@ -116,6 +119,18 @@ func TestExtractKeepsOnlyPlannedFilesThatMatchTheirListedBlob(t *testing.T) {
 		return errors.New("sink failed")
 	}); err == nil || err.Error() != "sink failed" {
 		t.Fatalf("a failing sink must stop the stream: %v", err)
+	}
+}
+
+func TestExtractCountsOnlyListedEntriesAgainstTheLimit(t *testing.T) {
+	// git archive adds a global header and the root directory to the listing.
+	data := tarball(t, fixtureEntry{kind: tar.TypeXGlobalHeader}, fixtureEntry{"root/", "", tar.TypeDir}, fixtureEntry{"root/src/", "", tar.TypeDir}, file("root/src/app", "a"))
+	for used, ok := range map[int]bool{maxEntries - 2: true, maxEntries - 1: false} {
+		var staged []File
+		err := extract(t.Context(), bytes.NewReader(data), planned(file("src/app", "a")), "", &archiveBudget{entries: used}, keep(&staged))
+		if (err == nil) != ok || ok && len(staged) != 1 {
+			t.Errorf("%d entries used: %v, staged %d", used, err, len(staged))
+		}
 	}
 }
 

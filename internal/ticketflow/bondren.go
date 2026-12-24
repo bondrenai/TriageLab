@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -353,6 +354,10 @@ func (b *bondrenSource) snapshot(ctx context.Context, id int64) (snapshot, error
 	if page.PageInfo.HasMore {
 		return snapshot{}, errors.New("issue exceeds the 100-message limit; review it in Bondren")
 	}
+	// The endpoint does not document its order; the flow reads oldest first.
+	slices.SortFunc(page.Items, func(a, b bondrenMessage) int {
+		return compareCreated(a.CreatedAt, a.ID, b.CreatedAt, b.ID)
+	})
 	requester := bondrenID(issue.RequesterID)
 	t := ticket{ID: id, Requester: requester, Subject: issue.Title, Status: issue.State,
 		Kind: "bondren", URL: b.issueURL(issue.ID), uuid: issue.ID,
@@ -470,28 +475,28 @@ func (b *bondrenSource) postComment(ctx context.Context, t ticket, message strin
 	}
 	if !b.writable || b.token == "" || t.ID <= 0 || t.Kind != "bondren" ||
 		!openForInvestigation("bondren", t.Status) || t.uuid == "" || t.URL != b.issueURL(t.uuid) {
-		return 0, ErrBlocked
+		return 0, notSentError{ErrBlocked}
 	}
 	if strings.TrimSpace(message) == "" || len(message) > maxBondrenCommentBytes || !utf8.ValidString(message) || strings.ContainsRune(message, '\x00') {
-		return 0, errors.New("Bondren messages must be nonempty UTF-8 text of at most 16 KiB")
+		return 0, notSentError{errors.New("Bondren messages must be nonempty UTF-8 text of at most 16 KiB")}
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	// Bondren has no conditional writes for messages. Recheck immediately
 	// before sending, but a concurrent edit can still race the POST.
 	if err := b.confirm(ctx, t); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	body, err := json.Marshal(struct {
 		Body       string `json:"body"`
 		Visibility string `json:"visibility"`
 	}{message, visibility})
 	if err != nil {
-		return 0, errors.New("could not encode the Bondren message")
+		return 0, notSentError{errors.New("could not encode the Bondren message")}
 	}
 	data, err := b.call(ctx, http.MethodPost, "/api/v1/issues/"+t.uuid+"/messages", body, maxProviderBytes)
 	if err != nil {

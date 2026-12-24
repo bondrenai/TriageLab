@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -164,6 +163,8 @@ func (s *Server) reconcileGitOps(ctx context.Context) error {
 		var version ticketflow.ProcedureVersion
 		var token string
 		switch {
+		case !object.ValidName():
+			reason, message = "InvalidConfiguration", "Use a resource name of at most 63 lowercase letters, digits, and hyphens."
 		case ids[id] != 1:
 			reason, message = "IdentityConflict", "Connection ID conflicts with another connection. Use a different resource name."
 		case object.Spec.Config.TokenEnv != "" || utf8.RuneCountInString(object.Spec.Label) > 60 || strings.IndexFunc(object.Spec.Label, unicode.IsControl) >= 0:
@@ -271,10 +272,14 @@ func bindManagedSource(dir string, config ticketflow.Config) error {
 	}
 	identity, _ := json.Marshal([]string{config.Provider(), ticketflow.SourceAccount(config)})
 	path := filepath.Join(dir, ".source")
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
-	if errors.Is(err, os.ErrExist) {
-		info, statErr := os.Lstat(path)
-		if statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() != int64(len(identity)) {
+	info, err = os.Lstat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	// An empty regular file is an interrupted first bind: no flow opens before
+	// the identity is complete, so there is no state to protect.
+	if err == nil && (!info.Mode().IsRegular() || info.Size() != 0) {
+		if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() != int64(len(identity)) {
 			return errors.New("invalid managed source identity")
 		}
 		data, readErr := os.ReadFile(path)
@@ -283,9 +288,14 @@ func bindManagedSource(dir string, config ticketflow.Config) error {
 		}
 		return nil
 	}
+	f, err := os.CreateTemp(dir, ".source-")
 	if err != nil {
 		return err
 	}
+	defer os.Remove(f.Name())
 	_, writeErr := f.Write(identity)
-	return errors.Join(writeErr, f.Sync(), f.Close())
+	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }

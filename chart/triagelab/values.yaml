@@ -84,7 +84,7 @@ gitops:
 # client_secret_env names the environment variable holding the client
 # secret. Local accounts live in <output>/.auth/users.json on the reports
 # volume. Bootstrap the first admin inside the pod:
-#   kubectl exec -it deploy/triagelab -- /triagelab user add \
+#   kubectl exec -it deploy/triagelab -- triagelab user add \
 #     --username admin --role admin --password-stdin --output /data/reports
 auth:
   enabled: false
@@ -134,6 +134,10 @@ podSecurityContext:
   runAsUser: 10001
   runAsGroup: 10001
   fsGroup: 10001
+  # Leave the volume's modes alone once its root belongs to the group. The
+  # default repeats a recursive g+rw at every start, and the workspace refuses
+  # ticket and repository state that is not private to its user.
+  fsGroupChangePolicy: OnRootMismatch
   seccompProfile:
     type: RuntimeDefault
 

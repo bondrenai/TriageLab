@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,9 @@ import (
 const linearAPIOrigin = "https://api.linear.app"
 const maxLinearCommentBytes = 16 << 10
 const maxLinearComments = 100
+
+// JSON escaping can expand each comment byte to six.
+const maxLinearRequestBytes = 6*maxLinearCommentBytes + 4<<10
 
 // Request signed upload URLs so attachments download without the API key.
 const linearFileURLLifetime = "3600"
@@ -109,10 +113,10 @@ type linearComment struct {
 	UpdatedAt string      `json:"updatedAt"`
 }
 
-const linearIssueDocument = `query TriageLabIssue($team: String!, $number: Int!) {
+const linearIssueDocument = `query TriageLabIssue($team: String!, $number: Float!) {
   team(id: $team) {
     id key
-    issues(first: 2, filter: {number: {eq: $number}}, orderBy: number) {
+    issues(first: 2, filter: {number: {eq: $number}}) {
       nodes { id identifier number title description updatedAt createdAt
         state { name type } creator { id name } labels(first: 25) { nodes { name } } }
     }
@@ -136,7 +140,7 @@ func (l *linearSource) graphQL(ctx context.Context, document string, variables m
 		Query     string         `json:"query"`
 		Variables map[string]any `json:"variables,omitempty"`
 	}{document, variables})
-	if err != nil || len(payload) > 16<<10 {
+	if err != nil || len(payload) > maxLinearRequestBytes {
 		return nil, errors.New("invalid Linear request")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, linearAPIOrigin+"/graphql", io.NopCloser(bytes.NewReader(payload)))
@@ -246,6 +250,10 @@ func (l *linearSource) snapshot(ctx context.Context, id int64) (snapshot, error)
 	if commentsQuery.Issue.Comments.PageInfo.HasNextPage {
 		return snapshot{}, errors.New("issue exceeds the 100-comment limit; review it in Linear")
 	}
+	// Linear returns the newest comments first; the flow reads oldest first.
+	slices.SortFunc(commentsQuery.Issue.Comments.Nodes, func(a, b linearComment) int {
+		return compareCreated(a.CreatedAt, a.ID, b.CreatedAt, b.ID)
+	})
 	issueURL := l.issueURL(id)
 	t := ticket{ID: id, Requester: linearID(creatorID(issue.Creator)), Subject: issue.Title,
 		Status: issue.State.Type, Kind: "linear", URL: issueURL, uuid: issue.ID,
@@ -390,21 +398,21 @@ func (l *linearSource) postComment(ctx context.Context, t ticket, message string
 	// calling.
 	if !l.writable || l.token == "" || t.ID <= 0 || t.Kind != "linear" ||
 		!openForInvestigation("linear", t.Status) || t.URL != l.issueURL(t.ID) {
-		return 0, ErrBlocked
+		return 0, notSentError{ErrBlocked}
 	}
 	if strings.TrimSpace(message) == "" || len(message) > maxLinearCommentBytes || !utf8.ValidString(message) || strings.ContainsRune(message, '\x00') {
-		return 0, errors.New("Linear comments must be nonempty UTF-8 text of at most 16 KiB")
+		return 0, notSentError{errors.New("Linear comments must be nonempty UTF-8 text of at most 16 KiB")}
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	// Linear does not support conditional writes for comments. Recheck
 	// immediately before sending, but a concurrent edit can still race.
 	if err := l.confirm(ctx, t); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	const document = `mutation TriageLabComment($input: CommentCreateInput!) {
   commentCreate(input: $input) { success comment { id body user { id } issue { id number identifier } } }

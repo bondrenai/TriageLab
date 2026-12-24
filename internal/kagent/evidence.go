@@ -87,9 +87,12 @@ func ExtractToolCalls(items []map[string]any) ([]ToolCall, error) {
 			}
 			activity := ToolCall{ID: id, Name: name}
 			if kind == "function_call" {
-				activity.Args, ok = data["args"].(map[string]any)
-				if !ok {
-					return nil, fmt.Errorf("canonical tool arguments are invalid")
+				// The Go ADK omits empty arguments when it encodes a call.
+				activity.Args = map[string]any{}
+				if raw := data["args"]; raw != nil {
+					if activity.Args, ok = raw.(map[string]any); !ok {
+						return nil, fmt.Errorf("canonical tool arguments are invalid")
+					}
 				}
 				if old, exists := calls[id]; exists {
 					if !reflect.DeepEqual(old, activity) {
@@ -131,7 +134,8 @@ func ExtractToolCalls(items []map[string]any) ([]ToolCall, error) {
 }
 
 // ProcessStarts validates every sandbox-targeted call's scope, including failed
-// and pending calls. Only the pinned native MCP output wrapper proves a start.
+// and pending calls. The remaining arguments matter only for a call that claims
+// success. Only the pinned native MCP output wrapper proves a start.
 func ProcessStarts(calls []ToolCall, sandboxID string) ([]ProcessStart, error) {
 	starts := []ProcessStart{}
 	seen := map[string]bool{}
@@ -144,6 +148,12 @@ func ProcessStarts(calls []ToolCall, sandboxID string) ([]ProcessStart, error) {
 		}
 		if call.Args["sandbox_id"] != sandboxID {
 			return nil, fmt.Errorf("agent process call has no investigation sandbox")
+		}
+		if call.Pending {
+			continue
+		}
+		if _, failed := call.Response["error"]; failed {
+			continue
 		}
 		command, ok := stringList(call.Args["command"])
 		if !ok || len(command) == 0 || command[0] == "" {
@@ -174,12 +184,6 @@ func ProcessStarts(calls []ToolCall, sandboxID string) ([]ProcessStart, error) {
 				}
 				env[key] = text
 			}
-		}
-		if call.Pending {
-			continue
-		}
-		if _, failed := call.Response["error"]; failed {
-			continue
 		}
 		output, ok := call.Response["output"].(map[string]any)
 		if !ok {

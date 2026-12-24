@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -579,5 +581,81 @@ func TestEarlierRequesterReplySuppliesConfiguredAttachment(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRequesterMarkupWithinLimitsIsStored(t *testing.T) {
+	f := newFixture(t)
+	flow := openTestFlow(t, filepath.Join(t.TempDir(), "cases"), f, false)
+	version := flow.Procedure()
+	version.Procedure.Evidence = nil
+	var reply strings.Builder
+	for i := range 12 {
+		label := fmt.Sprintf("Detail %d", i)
+		version.Procedure.Evidence = append(version.Procedure.Evidence,
+			EvidenceRule{Kind: "field", Match: label, Required: true, Question: "Reply with " + label + "."})
+		reply.WriteString(label + ": " + strings.Repeat("&", 1000) + "\n")
+	}
+	if _, err := flow.SaveProcedure(version.Procedure, version.Revision); err != nil {
+		t.Fatal(err)
+	}
+	c, err := flow.Preview(t.Context(), 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := flow.Track(t.Context(), 42, c.Revision); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.comments = append(f.comments, comment{ID: 7, Author: 10, Public: true, Body: reply.String()})
+	f.mu.Unlock()
+	if c, err = flow.Refresh(t.Context(), 42); err != nil || len(c.Facts) != 12 {
+		t.Fatalf("in-limit requester text was not stored: %d facts, %v", len(c.Facts), err)
+	}
+}
+
+func TestOversizedCaseLeavesTheConnectionUsable(t *testing.T) {
+	f := newFixture(t)
+	dir := filepath.Join(t.TempDir(), "cases")
+	flow := openTestFlow(t, dir, f, false)
+	for _, id := range []int64{42, 43} {
+		if err := flow.save(Case{TicketID: id, Account: f.server.URL, State: "review"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := flow.save(Case{TicketID: 42, Account: f.server.URL, State: "approval", Title: strings.Repeat("x", 64<<10)})
+	if !errors.Is(err, ErrBlocked) || errors.Is(err, ErrStorage) {
+		t.Fatalf("oversized case: %v", err)
+	}
+	if c, _ := flow.store.get(42); c.State != "review" {
+		t.Fatalf("rejected case replaced the saved one: %+v", c)
+	}
+	if _, err := flow.Pause(43, true); err != nil {
+		t.Fatalf("one oversized case stopped the connection: %v", err)
+	}
+	for id := int64(100); len(flow.store.list()) < maxCases; id++ {
+		if err := flow.store.save(Case{TicketID: id, Account: f.server.URL}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := flow.save(Case{TicketID: 1, Account: f.server.URL}); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("case beyond the count limit: %v", err)
+	}
+	if _, err := flow.Pause(43, false); err != nil {
+		t.Fatalf("a full connection stopped working: %v", err)
+	}
+	// A failed write still stops the connection until restart.
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o700)
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	if _, err := flow.Pause(43, true); !errors.Is(err, ErrStorage) {
+		t.Fatalf("failed write: %v", err)
+	}
+	if _, err := flow.Pause(43, true); !errors.Is(err, ErrStorage) {
+		t.Fatalf("connection continued after a failed write: %v", err)
 	}
 }

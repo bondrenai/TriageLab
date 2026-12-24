@@ -30,7 +30,8 @@ triagelab pause --config triagelab.json --report reports/<case-id>/report.json
 ```
 
 Pause settles the current turn, stops outstanding experiments, collects their
-evidence, and confirms sandbox suspension. Wait for **Paused** before shutting
+evidence, and confirms sandbox suspension. While steering is queued, pause is
+refused until the next round starts. Wait for **Paused** before shutting
 down TriageLab. **Stop** and Ctrl-C still cancel and clean up the investigation.
 
 ## Resume with new information
@@ -67,7 +68,8 @@ triagelab close --config triagelab.json --report reports/<case-id>/report.json
 ```
 
 Close deletes the session and sandbox and keeps the reports. If cleanup fails,
-retry Close after connectivity recovers. A completed investigation without
+retry Close after connectivity recovers; a run that had already finished keeps
+its status and finish time. A completed investigation without
 blocking questions cleans up automatically.
 
 ## Deployment and storage

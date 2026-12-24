@@ -177,7 +177,9 @@ SHA-256 hashes; access tokens are memory-only. The application exchanges the
 secret at `POST /oauth/token` (RFC 6749 client credentials, zitadel/oidc
 protocol handling) and sends `Authorization: Bearer …` on the run API. A
 `run`-scoped client sees and steers only the runs it started
-(`started_by: client:<id>`); `read` is a workspace-wide read grant. Bearer
+(`started_by: client:<id>`); `read` is a workspace-wide read grant. A client
+recreated under a deleted client's ID inherits that client's runs, so choose a
+new ID for a different application. Bearer
 requests bypass the `X-TriageLab-Request` marker rule — the token is a
 credential in the request itself — but stay inside the loopback and
 same-origin checks and never reach account, ticket, or definition routes.
@@ -194,10 +196,13 @@ OAuth flow (**Connect** on the row or the Zendesk panel); the other sources
 take a token pasted into the form or a named environment variable. **Test**
 checks the settings against the source with one request before or after
 saving. Changing a connection's account or repository resets that
-connection's tracked cases and procedure after an explicit confirmation.
+connection's tracked cases and procedure after an explicit confirmation, and
+needs its token pasted again: a saved token is only used with its own account.
+An edit the saved procedures do not allow is refused and changes nothing.
 Connections persist in `<output>/.tickets/registry.json` (mode 0600, token
 values included) and survive restarts; a `--tickets` file only seeds an empty
-registry.
+registry. A saved connection that cannot open at startup is skipped; the page
+and the console give the reason, and the other connections keep working.
 
 ## Data flow
 

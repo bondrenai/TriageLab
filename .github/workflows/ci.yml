@@ -30,8 +30,9 @@ env:
 jobs:
   # Decides whether this event can only have changed documentation. A push or
   # PR limited to root Markdown files, docs/, or docs-site/ cannot affect the
-  # Go, web, chart, or image builds. The generated reference pages and the
-  # example files count as code: the golden test in cmd/triagelab reads them.
+  # Go, web, chart, or image builds. The generated reference pages, the
+  # example files, and the saved reports in docs/verification/ count as code:
+  # the tests, the UI, and the image read them.
   # Anything unrecognized, a missing merge base, workflow_call from release,
   # and manual dispatches all run the full matrix.
   changes:
@@ -47,7 +48,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.event.sha }}
+          AFTER: ${{ github.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           set -eu
@@ -63,8 +64,9 @@ jobs:
             exit 0
           fi
           changed="$(git diff --name-only "$base" "$AFTER")"
-          # Inputs of the generated reference pages are code to the Go tests.
-          if printf '%s\n' "$changed" | grep -qE '^(docs-site/src/content/docs/reference/|examples/)'; then
+          # Inputs of the generated reference pages are code to the Go tests, and
+          # the UI, the image, and the tests read the saved reports.
+          if printf '%s\n' "$changed" | grep -qE '^(docs-site/src/content/docs/reference/|docs/verification/|examples/)'; then
             record false
             exit 0
           fi

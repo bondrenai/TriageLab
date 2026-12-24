@@ -60,7 +60,7 @@ func (s *Server) zendeskCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// The public callback has no session; attribute it to the admin whose
 	// browser started this flow.
-	initiator := s.takeOAuthInitiator(id + "." + browser)
+	initiator := s.oauthInitiator(id + "." + browser)
 	err = conn.flow.FinishOAuth(r.Context(), r.Host, query.Get("state"), browser, query.Get("code"), query.Get("error") != "")
 	result := "connected"
 	switch {
@@ -76,6 +76,7 @@ func (s *Server) zendeskCallback(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		result = "failed"
 	}
+	s.forgetOAuthInitiator(id + "." + browser)
 	s.recordAudit(initiator, "ticket.oauth.finish", id, result, "")
 	http.SetCookie(w, oauthCookie("", -1, requestSecure(r)))
 	http.Redirect(w, r, "/tickets?zendesk="+result, http.StatusSeeOther)
@@ -118,17 +119,23 @@ func (s *Server) rememberOAuthInitiator(key string, identity auth.Identity) {
 	s.oauthInitiators[key] = oauthInitiator{identity: identity, expires: now.Add(ticketflow.OAuthWindow)}
 }
 
-// takeOAuthInitiator returns and forgets the identity that started a flow, or
-// an anonymous identity when it is unknown or expired.
-func (s *Server) takeOAuthInitiator(key string) auth.Identity {
+// oauthInitiator returns the identity that started a flow, or an anonymous
+// identity when it is unknown or expired. A refused callback leaves the
+// authorization open, so only a finished one forgets its initiator.
+func (s *Server) oauthInitiator(key string) auth.Identity {
 	s.oauthMu.Lock()
 	defer s.oauthMu.Unlock()
 	initiator, ok := s.oauthInitiators[key]
-	delete(s.oauthInitiators, key)
 	if !ok || time.Now().After(initiator.expires) {
 		return auth.Identity{}
 	}
 	return initiator.identity
+}
+
+func (s *Server) forgetOAuthInitiator(key string) {
+	s.oauthMu.Lock()
+	defer s.oauthMu.Unlock()
+	delete(s.oauthInitiators, key)
 }
 
 const maxOAuthInitiators = 64

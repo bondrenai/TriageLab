@@ -103,6 +103,7 @@ func auditError(err error) string {
 		{kagent.ErrResourceInvalid, "resource invalid"},
 		{investigation.ErrBusy, "investigation busy"},
 		{investigation.ErrRetentionUnsupported, "retention unsupported"},
+		{investigation.ErrSteerPending, "steer pending"},
 		{context.Canceled, "canceled"},
 		{context.DeadlineExceeded, "timeout"},
 	}

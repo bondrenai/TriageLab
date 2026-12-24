@@ -84,7 +84,7 @@ func TestJiraTicketRouteAcceptsIssueKeys(t *testing.T) {
 		siteRequests++
 		switch r.URL.Path {
 		case "/rest/api/3/issue/OPS-42":
-			if r.URL.RawQuery != "fields=summary,description,updated,status,labels,reporter,attachment" {
+			if r.URL.RawQuery != "fields=summary,description,updated,status,labels,reporter,attachment,project" {
 				http.Error(w, "unexpected fields", http.StatusBadRequest)
 				return
 			}

@@ -40,6 +40,9 @@ func (s *Server) EnableAuth(users *auth.Store, provider *auth.OIDCProvider) erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.auth = &gate{users: users, sessions: auth.NewSessionStore(), oidc: provider, limiter: auth.NewLoginLimiter()}
+	if provider != nil {
+		s.reservedEnv = append(s.reservedEnv, provider.ClientSecretEnv())
+	}
 	return nil
 }
 
@@ -162,6 +165,10 @@ func requiredRole(method, path string) auth.Role {
 		if len(parts) == 3 && parts[1] == "oauth" && parts[2] == "start" {
 			return auth.RoleAdmin
 		}
+		// This evaluates an unsaved procedure against a live ticket.
+		if len(parts) == 3 && parts[2] == "procedure-preview" {
+			return auth.RoleAdmin
+		}
 	}
 	return auth.RoleUser
 }
@@ -245,19 +252,29 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "Invalid username or password")
 		return
 	}
-	if !g.limiter.Allowed(input.Username) {
+	var user auth.User
+	var ok bool
+	// Stop waiting for a turn well before the server's write timeout.
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	admitted, err := g.limiter.Attempt(ctx, input.Username, func() bool {
+		user, ok = g.users.Authenticate(input.Username, input.Password)
+		return ok
+	})
+	if err != nil {
+		fail(w, http.StatusServiceUnavailable, "Sign-in is busy; try again shortly")
+		return
+	}
+	if !admitted {
 		s.recordAudit(auth.Identity{Via: "password"}, "auth.login", s.loginAuditTarget(g, input.Username), "locked", "rate limited")
 		fail(w, http.StatusTooManyRequests, "Too many failed sign-in attempts; wait before trying again")
 		return
 	}
-	user, ok := g.users.Authenticate(input.Username, input.Password)
 	if !ok {
-		g.limiter.RecordFailure(input.Username)
 		s.recordAudit(auth.Identity{Via: "password"}, "auth.login", s.loginAuditTarget(g, input.Username), "denied", "invalid credentials or disabled")
 		fail(w, http.StatusUnauthorized, "Invalid username or password")
 		return
 	}
-	g.limiter.RecordSuccess(input.Username)
 	identity := auth.Identity{Username: user.Username, Role: user.Role, Via: "password", CredentialDigest: auth.PasswordDigest(user.PasswordHash)}
 	s.recordAudit(identity, "auth.login", user.Username, "ok", string(user.Role))
 	s.startSession(w, r, identity)
@@ -397,6 +414,10 @@ func (s *Server) adminUsersRoute(w http.ResponseWriter, r *http.Request) {
 				fail(w, http.StatusBadRequest, err.Error())
 				return
 			}
+			if input.Password == "" {
+				fail(w, http.StatusBadRequest, passwordRequired)
+				return
+			}
 			if err = g.users.Create(input.Username, input.Password, role); err != nil {
 				target := input.Username
 				if !auth.ValidUsername(target) {
@@ -428,6 +449,10 @@ func (s *Server) adminUsersRoute(w http.ResponseWriter, r *http.Request) {
 			Password string `json:"password"`
 		}
 		if !decodeAuthInput(w, r, &input, 8192) {
+			return
+		}
+		if input.Password == "" {
+			fail(w, http.StatusBadRequest, passwordRequired)
 			return
 		}
 		if err := g.users.SetPassword(username, input.Password); err != nil {
@@ -497,6 +522,10 @@ func (s *Server) adminUsersRoute(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, "Method not allowed")
 	}
 }
+
+// An account without a password cannot sign in, but the last-admin check still
+// counts it, so the API never leaves one behind.
+const passwordRequired = "A password is required"
 
 // errAccountGuard marks rejected account changes that would lock admins out.
 // The last-admin check itself runs inside the user store's write lock.

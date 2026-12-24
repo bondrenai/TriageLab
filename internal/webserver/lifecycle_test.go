@@ -276,6 +276,41 @@ func TestSteerStagesGuidanceWithoutRetentionOrCancelingRun(t *testing.T) {
 	}
 }
 
+func TestPauseIsRefusedWhileSteeringIsPending(t *testing.T) {
+	s := newTestServer(t, nil)
+	state := retainedState(s)
+	state.Phase, state.TaskID, state.Retention = "running", "task-1", true
+	saveRetainedRun(t, s, state)
+	lock, err := os.OpenFile(filepath.Join(s.directory, state.RunID, ".lifecycle.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	s.activeID, s.active = state.RunID, &runningCase{cancel: func() {}, done: make(chan struct{})}
+	defer func() { s.activeID, s.active = "", nil }()
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, continuationRequest(t, s, state, "steer"))
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("steer: %d %s", w.Code, w.Body)
+	}
+	w = request(s, "POST", "/api/runs/"+state.RunID+"/pause", nil)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Steering is queued") {
+		t.Fatalf("pause with steering pending: %d %s", w.Code, w.Body)
+	}
+	if _, err := os.Stat(filepath.Join(s.directory, state.RunID, "pause-request.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("refused pause was still requested")
+	}
+	// The next round consumes the steer; its stale file does not block a pause.
+	state.Round, state.TaskID = 2, "task-2"
+	saveRetainedRun(t, s, state)
+	if w = request(s, "POST", "/api/runs/"+state.RunID+"/pause", nil); w.Code != http.StatusAccepted {
+		t.Fatalf("pause in the next round: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestResumeUsesRetainedSandboxAndReservesActiveSlot(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})

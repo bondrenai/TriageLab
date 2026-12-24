@@ -282,20 +282,23 @@ func (i *Investigator) Run(parent context.Context, c casefile.Case, dir string) 
 			loadInstruments().runEnded(state.Phase, string(result.Outcome), trigger, time.Since(runStart).Seconds(), len(result.Experiments))
 			return
 		}
+		pausePrepared := state.Phase == "pausing" && state.PauseReady
+		// Journaling the phase first makes pause and steer requests fail instead
+		// of being accepted for a workspace that is about to be deleted.
+		state.Phase = "closing"
+		if err := saveState(dir, &state); err != nil {
+			returnErr = errors.Join(returnErr, err)
+		}
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cleanupCancel()
 		i.progress(cleanupCtx, "Collecting final evidence and cleaning up")
 		// If invocation timed out, recover its task through the already-journalled Session.
 		if result.sessionID() != "" && result.taskID() == "" {
-			summary, err := i.call(cleanupCtx, "get_session", map[string]any{"session_id": result.Session["id"], "last_turns": 1})
-			if err == nil {
-				turns, _ := summary["turns"].([]any)
-				if len(turns) > 0 {
-					result.Session["task_id"] = obj(turns[len(turns)-1])["task_id"]
-				}
+			if turn := i.lastTurn(cleanupCtx, result); turn != nil {
+				result.Session["task_id"] = turn["task_id"]
 			}
 		}
-		if returnErr != nil && result.taskID() != "" && !(state.Phase == "pausing" && state.PauseReady) {
+		if returnErr != nil && result.taskID() != "" && !pausePrepared {
 			captureCtx, cc := context.WithTimeout(cleanupCtx, 20*time.Second)
 			if _, err := i.observe(captureCtx, result, observed); err != nil {
 				result.Warnings = append(result.Warnings, "Final evidence capture was incomplete")
@@ -303,8 +306,8 @@ func (i *Investigator) Run(parent context.Context, c casefile.Case, dir string) 
 			cc()
 		}
 		i.Cleanup(cleanupCtx, result)
+		_ = os.Remove(filepath.Join(dir, "steer-request.json"))
 		stateFromReport(&state, result)
-		state.Phase = "closing"
 		if cleanupComplete(result) {
 			state.Phase = "closed"
 		}
@@ -345,18 +348,15 @@ func (i *Investigator) Run(parent context.Context, c casefile.Case, dir string) 
 	}
 	i.progress(ctx, "Creating an isolated sandbox")
 	sandboxCtx, sandboxSpan := tracer().Start(ctx, "investigation.sandbox.create")
-	sandboxAttempts := 0
-	defer func() {
-		sandboxSpan.SetAttributes(attribute.Int("attempts", sandboxAttempts))
-		sandboxSpan.End()
-	}()
+	defer sandboxSpan.End()
 	var sandbox map[string]any
 	state.SandboxCreationPending = true
+	state.SandboxDeadline = sandboxDeadline(i.Config)
 	if err := saveState(dir, &state); err != nil {
 		return result, err
 	}
 	for attempt := 0; ; attempt++ {
-		sandboxAttempts = attempt + 1
+		sandboxSpan.SetAttributes(attribute.Int("attempts", attempt+1))
 		var err error
 		sandbox, err = i.call(sandboxCtx, "create_sandbox", request)
 		if err != nil {
@@ -609,10 +609,8 @@ func (i *Investigator) collectEvidence(ctx context.Context, r *Report, observed 
 	for _, call := range r.ToolCalls {
 		seenCalls[call.ID] = true
 	}
-	if len(r.Case.Repositories) > 0 {
-		err = checkCodeScope(calls, r.Case.Repositories)
-		summarizeCodeReads(calls)
-	}
+	err = checkCodeScope(calls, r.Case.Repositories)
+	summarizeCodeReads(calls, len(r.Case.Repositories) > 0)
 	r.ToolCalls = calls
 	if err != nil {
 		return "", err
@@ -765,6 +763,25 @@ func (i *Investigator) readOutputs(ctx context.Context, sid, pid string) (Output
 	return Output{Stdout: strings.ToValidUTF8(string(streams["stdout"]), "�"), Stderr: strings.ToValidUTF8(string(streams["stderr"]), "�"), Truncated: truncated}, nil
 }
 
+// lastTurn reads the session's latest turn to recover a task whose invocation
+// response was lost. It returns nil when that turn belongs to the previous
+// round: this round then never started one.
+func (i *Investigator) lastTurn(ctx context.Context, r *Report) map[string]any {
+	summary, err := i.call(ctx, "get_session", map[string]any{"session_id": r.sessionID(), "last_turns": 1})
+	if err != nil {
+		return nil
+	}
+	turns := anySlice(summary["turns"])
+	if len(turns) == 0 {
+		return nil
+	}
+	turn := obj(turns[len(turns)-1])
+	if len(r.Rounds) > 0 && str(turn["task_id"]) == r.Rounds[len(r.Rounds)-1].taskID() {
+		return nil
+	}
+	return turn
+}
+
 // Cleanup uses an independent caller-supplied context; get alone does not advance lifecycle work.
 func (i *Investigator) Cleanup(ctx context.Context, r *Report) {
 	if r.Cleanup == nil {
@@ -778,7 +795,7 @@ func (i *Investigator) Cleanup(ctx context.Context, r *Report) {
 			attribute.Bool("session_deleted", cleanup.SessionDeleted),
 			attribute.Int("errors", len(cleanup.Errors)),
 		)
-		complete := cleanup.SandboxDeleted && cleanup.SessionDeleted && len(cleanup.Errors) == 0
+		complete := cleanupComplete(r)
 		if !complete {
 			span.SetStatus(codes.Error, "cleanup incomplete")
 		}
@@ -816,15 +833,10 @@ func (i *Investigator) Cleanup(ctx context.Context, r *Report) {
 	sid := r.sessionID()
 	tid := r.taskID()
 	if sid != "" && tid == "" {
-		summary, err := i.call(ctx, "get_session", map[string]any{"session_id": sid, "last_turns": 1})
-		if err == nil {
-			turns, _ := summary["turns"].([]any)
-			if len(turns) > 0 {
-				turn := obj(turns[len(turns)-1])
-				tid = str(turn["task_id"])
-				r.Session["task_id"] = tid
-				r.TaskState = str(turn["state"])
-			}
+		if turn := i.lastTurn(ctx, r); turn != nil {
+			tid = str(turn["task_id"])
+			r.Session["task_id"] = tid
+			r.TaskState = str(turn["state"])
 		}
 	}
 	if sid != "" && tid != "" && !terminal(r.TaskState) {

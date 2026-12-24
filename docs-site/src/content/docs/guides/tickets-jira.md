@@ -80,8 +80,8 @@ to-do or in-progress; done-category issues and issues without a reporter are
 excluded.
 
 The procedure takes configured facts and files from the requester's visible
-comments and the issue description; internal notes on Jira Service Management
-issues and comments restricted to a role or group never supply evidence. For
+comments and the issue description, and files the requester uploaded to the
+issue; internal notes on Jira Service Management issues and comments restricted to a role or group never supply evidence. For
 the starter checklist the requester provides `Python version:`, `Expected:`,
 and `Actual:` lines. Descriptions and comment bodies are Atlassian Document
 Format; the connector renders their text and collapses formatting, mentions,

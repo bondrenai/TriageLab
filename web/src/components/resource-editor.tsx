@@ -2,7 +2,9 @@ import { cloneElement, useId, useRef, type FormEvent, type ReactElement, type Re
 import { ArrowDownToLine, Braces, Save } from "lucide-react";
 import { Button, ErrorPlate, PageTitle, Panel } from "./ui";
 import { useManifest, type DefinitionEditor } from "../hooks/use-agents";
+import { useSession } from "../hooks/use-auth";
 import { useSettings } from "../hooks/use-investigations";
+import { roleAtLeast } from "../lib/auth";
 import type { kagentManifest, ManifestDefinitions } from "../lib/types/agent";
 
 export function Field({ label, children }: { label: string; children: ReactElement<{ id?: string }> }) {
@@ -48,7 +50,10 @@ export function ResourceEditor<K extends keyof ManifestDefinitions>({
   const definition = output ? render.variables : undefined;
   const filename = definition ? definition.name + ".json" : "";
   const formID = `resource-definition-${resource}`;
-  const writable = settings.data?.resource_writes === true;
+  const session = useSession();
+  const admin = roleAtLeast(session.data?.role, "admin");
+  const canPreview = roleAtLeast(session.data?.role, "user");
+  const writable = settings.data?.resource_writes === true && admin;
   const busy = render.isPending || editor.save.isPending || editor.load.isPending;
 
   async function saveDefinition(input: ManifestDefinitions[K]) {
@@ -67,6 +72,7 @@ export function ResourceEditor<K extends keyof ManifestDefinitions>({
       if (writable) await saveDefinition(input);
       return;
     }
+    if (!canPreview) return;
     try {
       const manifest = await render.mutateAsync(input);
       onPreview?.(manifest, data);
@@ -96,7 +102,7 @@ export function ResourceEditor<K extends keyof ManifestDefinitions>({
       </Button>}
     </div> : <div className="button-row resource-actions">
       {editor.initial && <Button type="button" disabled={busy} onClick={editor.createNew}>New definition</Button>}
-      <Button form={formID} type="submit" value="preview" variant={writable ? "secondary" : "primary"} disabled={busy}>
+      <Button form={formID} type="submit" value="preview" variant={writable ? "secondary" : "primary"} disabled={!canPreview || busy}>
         <Braces size={16} aria-hidden="true" />{render.isPending ? "Rendering…" : "Preview manifest"}
       </Button>
       <Button form={formID} type="submit" value="save" variant={writable ? "primary" : "secondary"} disabled={!writable || busy}>
@@ -131,7 +137,8 @@ export function ResourceEditor<K extends keyof ManifestDefinitions>({
         <div className="intake-aside agent-aside">
           <h2>{output ? "Deploy to kagent" : "About this resource"}</h2>
           {settings.data && <p className="agent-namespace">Namespace <code>{settings.data.namespace}</code></p>}
-          {settings.data && !writable && <p>Save requires a workspace connection with write access to kagent.</p>}
+          {session.data && !admin && <p>{canPreview ? "Saving" : "Previewing and saving"} definitions requires {canPreview ? "the admin role" : "a user or admin role"}.</p>}
+          {settings.data && admin && !writable && <p>Save requires a workspace connection with write access to kagent.</p>}
           {output && !writable && <p>Apply the downloaded manifest in your development cluster.<code className="resource-command">kubectl --context YOUR_DEV_CONTEXT apply -f {filename}</code></p>}
           {guidance}
         </div>

@@ -1,6 +1,7 @@
 package ticketflow
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +15,14 @@ import (
 	"syscall"
 )
 
-const maxCases = 100
+const (
+	maxCases     = 100
+	maxCaseBytes = 64 << 10
+)
+
+// errCaseRejected marks a case refused before anything was written. The
+// previous state stays valid, unlike a failed write.
+var errCaseRejected = errors.New("ticket case exceeds a storage limit")
 
 type store struct {
 	dir       string
@@ -81,7 +89,7 @@ func (s *store) load(account string) error {
 			return errors.New("ticket state file is not private and regular")
 		}
 		var c Case
-		d := json.NewDecoder(io.LimitReader(f, 64<<10))
+		d := json.NewDecoder(io.LimitReader(f, maxCaseBytes))
 		err = d.Decode(&c)
 		if err == nil && d.Decode(new(any)) != io.EOF {
 			err = errors.New("trailing state data")
@@ -119,13 +127,16 @@ func (s *store) save(c Case) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.cases[c.TicketID]; !ok && len(s.cases) >= maxCases {
-		return errors.New("ticket case limit reached")
+		return errCaseRejected
 	}
-	data, err := json.Marshal(c)
-	if err != nil || len(data) >= 64<<10 {
-		return errors.New("ticket state exceeds storage limit")
+	// HTML escaping would grow requester text sixfold past its own limits.
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	if encoder.Encode(c) != nil || data.Len() >= maxCaseBytes {
+		return errCaseRejected
 	}
-	committed, err := writePrivate(s.dir, filename(c.TicketID), data)
+	committed, err := writePrivate(s.dir, filename(c.TicketID), data.Bytes())
 	if committed {
 		s.cases[c.TicketID] = c
 	}

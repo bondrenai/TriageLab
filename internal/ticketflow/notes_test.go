@@ -1,9 +1,11 @@
 package ticketflow
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -218,5 +220,169 @@ func TestInternalNoteRequiresCompletedLinkedReport(t *testing.T) {
 	saved["case"].(map[string]any)["source"].(map[string]any)["url"] = "https://other.zendesk.com/agent/tickets/42"
 	if flow.NotePreview(id, saved) != nil {
 		t.Fatal("note preview used a report from another account")
+	}
+}
+
+// commentTransport fails either the reads or the comment write of a provider
+// fixture and counts the writes that reached it.
+type commentTransport struct {
+	next      http.RoundTripper
+	failRead  bool
+	failWrite func(*http.Request) (*http.Response, error)
+	writes    int
+}
+
+func (f *commentTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	write := r.Method == http.MethodPost && !strings.HasSuffix(r.URL.Path, "/query")
+	if write && r.URL.Path == "/graphql" {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		write = bytes.Contains(body, []byte("mutation "))
+	}
+	if write {
+		f.writes++
+		return f.failWrite(r)
+	}
+	if f.failRead {
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: make(http.Header), Body: http.NoBody}, nil
+	}
+	return f.next.RoundTrip(r)
+}
+
+func TestCommentFailuresSeparateUnsentFromUncertain(t *testing.T) {
+	providers := map[string]func(*testing.T) (source, *http.Client, ticket){
+		"github": func(t *testing.T) (source, *http.Client, ticket) {
+			f := newGitHubFixture(t)
+			f.source.writable = true
+			current, err := f.source.ticket(t.Context(), 42)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return f.source, f.source.client, current
+		},
+		"gitlab": func(t *testing.T) (source, *http.Client, ticket) {
+			f := newGitLabFixture(t)
+			f.source.writable = true
+			current, err := f.source.ticket(t.Context(), gitlabTestIID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return f.source, f.source.client, current
+		},
+		"linear": func(t *testing.T) (source, *http.Client, ticket) {
+			f := newLinearFixture(t)
+			f.source.writable = true
+			return f.source, f.source.client, mustLinearTicket(t, f)
+		},
+		"bondren": func(t *testing.T) (source, *http.Client, ticket) {
+			f := newBondrenFixture(t)
+			f.source.writable = true
+			return f.source, f.source.client, mustBondrenTicket(t, f)
+		},
+		"jira": func(t *testing.T) (source, *http.Client, ticket) {
+			f := newJiraFixture(t)
+			f.source.writable = true
+			return f.source, f.source.client, mustJiraTicket(t, f)
+		},
+	}
+	for name, open := range providers {
+		t.Run(name, func(t *testing.T) {
+			s, client, current := open(t)
+			transport := &commentTransport{next: client.Transport}
+			client.Transport = transport
+			canceled, cancel := context.WithCancel(t.Context())
+			cancel()
+			changed := current
+			changed.Updated = "earlier"
+			closed := current
+			closed.Status = "closed"
+			for _, tc := range []struct {
+				name     string
+				ctx      context.Context
+				ticket   ticket
+				message  string
+				failRead bool
+				target   error
+			}{
+				{"failed freshness read", t.Context(), current, "Reviewed", true, nil},
+				{"changed ticket", t.Context(), changed, "Reviewed", false, ErrChanged},
+				{"closed ticket", t.Context(), closed, "Reviewed", false, ErrBlocked},
+				{"invalid body", t.Context(), current, " ", false, nil},
+				{"canceled request", canceled, current, "Reviewed", false, context.Canceled},
+			} {
+				transport.failRead = tc.failRead
+				_, err := s.postComment(tc.ctx, tc.ticket, tc.message, true)
+				if !notSent(err) || (tc.target != nil && !errors.Is(err, tc.target)) || transport.writes != 0 {
+					t.Errorf("%s: %v, writes=%d", tc.name, err, transport.writes)
+				}
+			}
+			transport.failRead = false
+			for _, fail := range []func(*http.Request) (*http.Response, error){
+				func(*http.Request) (*http.Response, error) { return nil, errors.New("connection refused") },
+				func(*http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: make(http.Header), Body: http.NoBody}, nil
+				},
+				func(*http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: http.StatusCreated, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("{}"))}, nil
+				},
+			} {
+				transport.writes, transport.failWrite = 0, fail
+				if _, err := s.postComment(t.Context(), current, "Reviewed", true); err == nil || notSent(err) || transport.writes != 1 {
+					t.Errorf("attempted write was not uncertain: %v, writes=%d", err, transport.writes)
+				}
+			}
+		})
+	}
+}
+
+func TestZendeskCommentFailuresSeparateUnsentFromUncertain(t *testing.T) {
+	f := newFixture(t)
+	z := f.connector()
+	current, err := z.ticket(t.Context(), 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := z.oauth.pair
+	z.oauth.pair = nil
+	if _, err := z.postComment(t.Context(), current, "Reviewed", false); !notSent(err) || !errors.Is(err, ErrOAuthRequired) || f.count() != 0 {
+		t.Fatalf("missing authorization: %v, writes=%d", err, f.count())
+	}
+	z.oauth.pair, z.oauth.scope = pair, zendeskReadScopes
+	if _, err := z.postComment(t.Context(), current, "Reviewed", false); !notSent(err) || !errors.Is(err, ErrOAuthRequired) || f.count() != 0 {
+		t.Fatalf("missing write scope: %v, writes=%d", err, f.count())
+	}
+	z.oauth.scope = zendeskWriteScopes
+	f.mu.Lock()
+	f.noteStatus = http.StatusServiceUnavailable
+	f.mu.Unlock()
+	if _, err := z.postComment(t.Context(), current, "Reviewed", false); err == nil || notSent(err) || f.count() != 1 {
+		t.Fatalf("attempted write was not uncertain: %v, writes=%d", err, f.count())
+	}
+}
+
+func TestZendeskClarificationReceiptMustNotBePrivate(t *testing.T) {
+	for _, tc := range []struct {
+		name, audit string
+		ok          bool
+	}{
+		{"public comment", `{"ticket_id":42,"events":[{"id":7,"type":"Change"},{"id":123,"type":"Comment","public":true}]}`, true},
+		{"no audit", `null`, true},
+		{"stored as private", `{"ticket_id":42,"events":[{"id":123,"type":"Comment","public":false}]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			z := f.connector()
+			z.client.Transport = attachmentTransport(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
+					Body: io.NopCloser(strings.NewReader(`{"ticket":{"id":42},"audit":` + tc.audit + `}`))}, nil
+			})
+			_, err := z.postComment(t.Context(), ticket{ID: 42, Updated: "2026-11-08T12:00:00Z"}, "Which version?", true)
+			if (err == nil) != tc.ok || notSent(err) {
+				t.Fatalf("clarification receipt: %v", err)
+			}
+		})
 	}
 }

@@ -276,6 +276,9 @@ func (o *zendeskOAuth) access(ctx context.Context) (string, error) {
 		return "", err
 	}
 	o.pair = nil
+	// The caller going away must not discard a rotation that has started.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	pair, err := o.exchange(ctx, map[string]any{"grant_type": "refresh_token", "refresh_token": p.Refresh})
 	if err != nil {
 		return "", ErrOAuthRequired

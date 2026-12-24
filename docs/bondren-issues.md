@@ -142,7 +142,8 @@ do not allocate a sandbox or call a model.
 
 Every send is reserved in durable case state first. A confirmed receipt
 records the Bondren message ID; confirmed messages are not resent. A
-timeout, unexpected response, or missing receipt leaves delivery unconfirmed
+failure before sending releases the reservation so the send can be tried
+again. A timeout, unexpected response, or missing receipt leaves delivery unconfirmed
 across restarts. Inspect the issue in Bondren; TriageLab does not
 automatically retry an uncertain send. Before sending, the connector
 rechecks the issue and conversation. Bondren does not support conditional

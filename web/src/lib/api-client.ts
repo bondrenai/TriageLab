@@ -29,3 +29,8 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
+
+/** Keeps the last good data through a failed refresh, unless access was refused or the resource is gone. */
+export function retainedData<T>(data: T | undefined, error: unknown): T | undefined {
+  return error instanceof APIError && [401, 403, 404].includes(error.status) ? undefined : data;
+}

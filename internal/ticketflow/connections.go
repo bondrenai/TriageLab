@@ -95,6 +95,26 @@ func SourceAccount(config Config) string {
 	}
 }
 
+// ValidateConnections reports whether the registry could be saved and loaded
+// again with these connections. It writes nothing.
+func ValidateConnections(connections []Connection) error {
+	_, err := encodeConnections(connections)
+	return err
+}
+
+func encodeConnections(connections []Connection) ([]byte, error) {
+	if err := validateConnections(connections); err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(struct {
+		Connections []Connection `json:"connections"`
+	}{connections})
+	if err == nil && len(data) > registryBytes {
+		err = fmt.Errorf("the ticket connections exceed the %d KiB registry limit; shorten their conditions", registryBytes>>10)
+	}
+	return data, err
+}
+
 func validateConnections(connections []Connection) error {
 	if len(connections) > maxConnections {
 		return fmt.Errorf("a workspace keeps at most %d ticket connections", maxConnections)
@@ -152,7 +172,8 @@ func LoadConnections(root string) ([]Connection, error) {
 
 // SaveConnections validates and atomically persists the connection registry.
 func SaveConnections(root string, connections []Connection) error {
-	if err := validateConnections(connections); err != nil {
+	data, err := encodeConnections(connections)
+	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -161,12 +182,6 @@ func SaveConnections(root string, connections []Connection) error {
 	info, err := os.Lstat(root)
 	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
 		return errors.New("ticket connections need a private directory with mode 0700")
-	}
-	data, err := json.Marshal(struct {
-		Connections []Connection `json:"connections"`
-	}{connections})
-	if err != nil {
-		return err
 	}
 	_, err = writePrivate(root, registryFile, data)
 	return err

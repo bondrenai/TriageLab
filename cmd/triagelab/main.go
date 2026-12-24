@@ -294,6 +294,10 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 		if !parseFlags(flags, args, errout) {
 			return 2
 		}
+		if err := codesearch.CheckPath(csOpts.mcpPath); err != nil {
+			fmt.Fprintln(errout, "Invalid --path:", err)
+			return 2
+		}
 		srv, err := codesearch.NewServer(csOpts.configPath, csOpts.cacheDir, nil)
 		if err != nil {
 			fmt.Fprintln(errout, err)
@@ -434,6 +438,10 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 	case "pause", "resume", "close":
 		return runSavedInvestigation(ctx, command, opts, &runner, out, errout)
 	case "serve":
+		if err := restorePrivateModes(opts.output); err != nil {
+			fmt.Fprintln(errout, "Restore private workspace state:", err)
+			return 2
+		}
 		workspace, err := webserver.New(ctx, config, opts.output, opts.assets, client, currentSecrets()...)
 		if err != nil {
 			fmt.Fprintln(errout, err)
@@ -512,7 +520,11 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 			fmt.Fprintln(errout, err)
 			return 2
 		}
-		if opts.tickets != "" && opened > 0 && !seeded {
+		skipped := workspace.SkippedTicketConnections()
+		for _, problem := range skipped {
+			fmt.Fprintln(errout, problem)
+		}
+		if opts.tickets != "" && opened+len(skipped) > 0 && !seeded {
 			fmt.Fprintln(out, "Using the ticket connections saved in this workspace; manage them in the UI or remove "+
 				filepath.Join(opts.output, ".tickets", "registry.json")+" to bootstrap from --tickets again.")
 		}
@@ -738,7 +750,12 @@ func runUserCommand(args []string, out, errout io.Writer, stdin io.Reader) int {
 			if err != nil {
 				return "", err
 			}
-			return strings.TrimSpace(string(content)), nil
+			secret := strings.TrimSpace(string(content))
+			if secret == "" {
+				// The store reads an empty password as "remove local sign-in".
+				return "", errors.New("the password on standard input is empty")
+			}
+			return secret, nil
 		case opts.password != "":
 			return opts.password, nil
 		}

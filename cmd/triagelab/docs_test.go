@@ -68,6 +68,7 @@ func TestMarkdownCellKeepsFlagsLiteral(t *testing.T) {
 		{"--agent runs", "`--agent` runs"},
 		{"pass `--config file.json` or --config", "pass `--config file.json` or `--config`"},
 		{"a|b", "a\\|b"},
+		{"default <output>/x, `<name>`", "default &lt;output>/x, `<name>`"},
 		{"well--known and plain text", "well--known and plain text"},
 	} {
 		if got := markdownCell(tc.in); got != tc.want {

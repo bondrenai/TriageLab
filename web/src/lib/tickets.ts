@@ -1,28 +1,40 @@
-import { request } from "./api-client";
+import { request } from "./api-client.ts";
 import type { ProcedureVersion, TicketAction, TicketCase, TicketProcedure, TicketSource, TicketWorkspace } from "./types/ticket";
 
 export function orderedProcedures(version: ProcedureVersion): TicketProcedure[] {
   return [...(version.additional_procedures ?? []), version.procedure];
 }
 
+const issuePaths: Partial<Record<TicketSource, RegExp>> = {
+  bondren: /^\/work\/support\/([0-9a-f-]{36})(?:\/|$)/i,
+  gitlab: /^\/-\/issues\/([1-9][0-9]{0,18})(?:\/|$)/,
+  jira: /^\/browse\/([^/]+)\/?$/,
+};
+
 // A Bondren issue can be referenced by its ID, its issue URL, or its number;
 // a pasted URL reduces to the issue ID segment. A GitLab issue can be
 // referenced by its URL or number; a pasted URL reduces to the issue number.
 // A Jira issue can be referenced by its key, its URL, or its numeric id; a
-// pasted URL reduces to the key segment. Other sources use numbers.
-export function ticketReference(source: TicketSource | undefined, value: string): string {
+// pasted URL reduces to the key segment. Other sources use numbers. A URL that
+// is not an issue of the connection's account returns undefined: its number
+// would open an unrelated ticket here.
+export function ticketReference(source: TicketSource, account: string, value: string): string | undefined {
   const trimmed = value.trim();
-  if (source === "bondren" && trimmed.includes("/work/support/")) {
-    return (trimmed.split("/work/support/")[1] ?? "").slice(0, 36);
+  const issuePath = issuePaths[source];
+  if (!issuePath || !trimmed.includes("/")) return trimmed;
+  try {
+    const url = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
+    const base = new URL(account);
+    const project = base.pathname.replace(/\/$/, "");
+    if (url.origin !== base.origin || !url.pathname.toLowerCase().startsWith(`${project.toLowerCase()}/`)) return undefined;
+    return issuePath.exec(url.pathname.slice(project.length))?.[1];
+  } catch {
+    return undefined;
   }
-  if (source === "gitlab" && trimmed.includes("/-/issues/")) {
-    return (trimmed.split("/-/issues/")[1] ?? "").split(/[/?#]/)[0].slice(0, 19);
-  }
-  if (source === "jira" && trimmed.includes("/browse/")) {
-    return (trimmed.split("/browse/")[1] ?? "").split(/[?#]/)[0].slice(0, 32);
-  }
-  return trimmed;
 }
+
+export const foreignReferenceMessage = (account: string) =>
+  `This URL is not an issue in ${account.replace("https://", "")}. Choose the matching connection, or paste an issue URL from this one.`;
 
 export const readTicketWorkspace = () => request<TicketWorkspace>("/api/tickets");
 

@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // ErrOIDCState covers missing, expired, or replayed login states; ErrOIDCToken
@@ -59,6 +60,9 @@ func (c OIDCConfig) secretEnv() string {
 	}
 	return c.ClientSecretEnv
 }
+
+// ClientSecretEnv names the environment variable holding the client secret.
+func (p *OIDCProvider) ClientSecretEnv() string { return p.config.secretEnv() }
 
 func (c OIDCConfig) scopes() string {
 	return strings.Join(c.Scopes, " ")
@@ -167,6 +171,9 @@ func httpsOrLoopbackURL(raw string) (*url.URL, error) {
 type OIDCProvider struct {
 	config OIDCConfig
 	client *http.Client
+	// issuer is the exact value from discovery, which may end in a slash
+	// that the configured issuer omits. ID tokens must repeat it.
+	issuer string
 
 	mu          sync.Mutex
 	pending     map[string]pendingLogin
@@ -215,7 +222,7 @@ func NewOIDCProvider(ctx context.Context, config OIDCConfig) (*OIDCProvider, err
 	if err := json.NewDecoder(io.LimitReader(resp.Body, oidcMaxBody)).Decode(&document); err != nil {
 		return nil, fmt.Errorf("oidc discovery document: %w", err)
 	}
-	if document.Issuer != strings.TrimSuffix(config.Issuer, "/") {
+	if strings.TrimSuffix(document.Issuer, "/") != strings.TrimSuffix(config.Issuer, "/") {
 		return nil, fmt.Errorf("oidc discovery issuer %q does not match the configured issuer", document.Issuer)
 	}
 	for name, endpoint := range map[string]string{
@@ -231,6 +238,7 @@ func NewOIDCProvider(ctx context.Context, config OIDCConfig) (*OIDCProvider, err
 	return &OIDCProvider{
 		config:                config,
 		client:                client,
+		issuer:                document.Issuer,
 		pending:               map[string]pendingLogin{},
 		authorizationEndpoint: document.AuthorizationEndpoint,
 		tokenEndpoint:         document.TokenEndpoint,
@@ -361,9 +369,7 @@ func (p *OIDCProvider) identityFrom(claims map[string]any, nonce string) (Identi
 	if username == "" {
 		return Identity{}, fmt.Errorf("%w: no usable username claim", ErrOIDCToken)
 	}
-	if len(username) > 64 {
-		username = username[:64]
-	}
+	username = shortUsername(username)
 	if strings.HasPrefix(username, ClientActorPrefix) {
 		return Identity{}, fmt.Errorf("%w: usernames starting with %q are reserved for API clients", ErrOIDCToken, ClientActorPrefix)
 	}
@@ -372,6 +378,23 @@ func (p *OIDCProvider) identityFrom(claims map[string]any, nonce string) (Identi
 		return Identity{}, err
 	}
 	return Identity{Username: username, Role: role, Via: "oidc"}, nil
+}
+
+// shortUsername keeps names within 64 bytes. A longer name keeps its start and
+// ends in a digest of the whole value, so distinct people stay distinct in
+// reports and the audit log.
+func shortUsername(name string) string {
+	const limit = 64
+	if len(name) <= limit {
+		return name
+	}
+	digest := sum256(name)
+	suffix := fmt.Sprintf("-%x", digest[:8])
+	cut := limit - len(suffix)
+	for !utf8.RuneStart(name[cut]) {
+		cut--
+	}
+	return name[:cut] + suffix
 }
 
 func (p *OIDCProvider) roleFrom(claims map[string]any) (Role, error) {
@@ -457,7 +480,7 @@ func (p *OIDCProvider) verifyIDToken(ctx context.Context, token string) (map[str
 	if err := p.verifySignature(ctx, header.Algorithm, header.KeyID, parts[0]+"."+parts[1], parts[2]); err != nil {
 		return nil, err
 	}
-	if issuer, ok := claims["iss"].(string); !ok || strings.TrimSuffix(issuer, "/") != strings.TrimSuffix(p.config.Issuer, "/") {
+	if issuer, ok := claims["iss"].(string); !ok || issuer != p.issuer {
 		return nil, fmt.Errorf("%w: issuer mismatch", ErrOIDCToken)
 	}
 	if !audienceContains(claims["aud"], p.config.ClientID) {

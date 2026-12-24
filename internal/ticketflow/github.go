@@ -23,7 +23,9 @@ import (
 const githubAPIVersion = "2026-03-10"
 const maxGitHubCommentBytes = 16 << 10
 
-var githubLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,99}(?:\[bot\])?$`)
+// Enterprise Managed User logins end in an underscore and the enterprise's
+// short code.
+var githubLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,99}(?:\[bot\]|_[A-Za-z0-9]{1,39})?$`)
 var githubFilePath = regexp.MustCompile(`^/user-attachments/files/([1-9][0-9]*)/([A-Za-z0-9_][A-Za-z0-9_.-]{0,108})$`)
 var githubFileRedirectPath = regexp.MustCompile(`^/github-production-repository-file-5c1aeb/[1-9][0-9]*/([1-9][0-9]*)$`)
 var githubMarkdownLink = regexp.MustCompile(`\[[^\]\r\n]*\]\((https://[^\s<>\)]+)\)`)
@@ -286,34 +288,34 @@ func (g *githubSource) postComment(ctx context.Context, t ticket, message string
 	// may post a comment, and the flow journals its reservation before calling.
 	if !public || !g.writable || g.token == "" || t.ID <= 0 || t.Kind != "github" || t.Status != "open" ||
 		t.URL != g.account()+"/issues/"+strconv.FormatInt(t.ID, 10) {
-		return 0, ErrBlocked
+		return 0, notSentError{ErrBlocked}
 	}
 	if strings.TrimSpace(message) == "" || len(message) > maxGitHubCommentBytes || !utf8.ValidString(message) || strings.ContainsRune(message, '\x00') {
-		return 0, errors.New("GitHub comments must be nonempty UTF-8 text of at most 16 KiB")
+		return 0, notSentError{errors.New("GitHub comments must be nonempty UTF-8 text of at most 16 KiB")}
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	// GitHub does not support conditional POSTs for this endpoint. Recheck
 	// immediately before sending, but a concurrent edit can still race the POST.
 	if err := g.confirm(ctx, t); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, notSentError{err}
 	}
 	body, err := json.Marshal(struct {
 		Body string `json:"body"`
 	}{message})
 	if err != nil {
-		return 0, errors.New("could not encode the GitHub comment")
+		return 0, notSentError{errors.New("could not encode the GitHub comment")}
 	}
 	issueURL := "https://api.github.com/repos/" + g.repository + "/issues/" + strconv.FormatInt(t.ID, 10)
 	// Supplying an opaque body leaves GetBody unset so the HTTP transport
 	// cannot automatically replay this write, even on a reused connection.
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, issueURL+"/comments", io.NopCloser(bytes.NewReader(body)))
 	if err != nil {
-		return 0, errors.New("invalid GitHub comment request")
+		return 0, notSentError{errors.New("invalid GitHub comment request")}
 	}
 	req.ContentLength = int64(len(body))
 	req.Header.Set("Accept", "application/vnd.github+json")

@@ -6,10 +6,11 @@ import {
   useZendeskConnect,
 } from "../hooks/use-connections";
 import { roleAtLeast } from "../lib/auth";
+import { configFrom, formFrom, writeCapability, type FormState } from "../lib/connections";
 import { Button, ErrorPlate, Loading, Panel, PageTitle, Stamp } from "../components/ui";
 import { ConnectorIcon } from "../components/connector-icon";
 import type {
-  ConnectionConfig, ConnectionCredential, ConnectionInput, ConnectionStatus, ConnectionTestResult,
+  ConnectionCredential, ConnectionInput, ConnectionStatus, ConnectionTestResult,
 } from "../lib/types/connection";
 import type { TicketSource } from "../lib/types/ticket";
 
@@ -26,95 +27,6 @@ const sourceDescription = (source: TicketSource) =>
         : source === "bondren" ? "Support mailbox issues and requester conversations."
           : source === "jira" ? "Jira Cloud site issues with internal-note summaries."
             : "Helpdesk tickets and conversations through a browser OAuth grant.";
-
-const writeCapability = (source: TicketSource) =>
-  source === "github" || source === "gitlab" || source === "linear"
-    ? { field: "investigation_comments" as const, label: "Post investigation comments on completed runs" }
-    : { field: "internal_notes" as const, label: "Post internal notes on completed runs" };
-
-const emptyConfig = (source: TicketSource): ConnectionConfig => ({
-  source, poll_seconds: 0, internal_notes: false, investigation_comments: false,
-  policy: { tag: source === "zendesk" ? "support" : "reproduce", auto_questions: false, max_questions: 0 },
-});
-
-interface FormState {
-  label: string;
-  source: TicketSource;
-  repository: string;
-  workspace: string;
-  team: string;
-  origin: string;
-  email: string;
-  subdomain: string;
-  clientID: string;
-  redirectURI: string;
-  credential: ConnectionCredential["mode"];
-  token: string;
-  tokenEnv: string;
-  pollSeconds: string;
-  writes: boolean;
-}
-
-function formFrom(source: TicketSource, status?: ConnectionStatus): FormState {
-  const config = status?.config;
-  const capability = writeCapability(source).field;
-  return {
-    label: status?.label ?? "",
-    source,
-    repository: config?.repository ?? "",
-    workspace: config?.workspace ?? "",
-    team: config?.team ?? "",
-    origin: config?.origin ?? "",
-    email: config?.email ?? "",
-    subdomain: config?.subdomain ?? "",
-    clientID: config?.client_id ?? "",
-    redirectURI: config?.redirect_uri ?? "",
-    credential: status?.credential.mode ?? "stored",
-    token: "",
-    tokenEnv: config?.token_env ?? "",
-    pollSeconds: String(config?.poll_seconds ?? 0),
-    writes: config ? Boolean(config[capability]) : false,
-  };
-}
-
-function configFrom(form: FormState): ConnectionConfig {
-  const config = emptyConfig(form.source);
-  config.poll_seconds = Number(form.pollSeconds) || 0;
-  config[writeCapability(form.source).field] = form.writes;
-  const tokenEnv = form.credential === "env" ? form.tokenEnv.trim() : "";
-  switch (form.source) {
-    case "github":
-      config.repository = form.repository.trim();
-      config.token_env = tokenEnv;
-      break;
-    case "gitlab": {
-      config.repository = form.repository.trim();
-      const origin = form.origin.trim().replace(/\/+$/, "");
-      if (origin) config.origin = origin;
-      config.token_env = tokenEnv;
-      break;
-    }
-    case "linear":
-      config.workspace = form.workspace.trim();
-      config.team = form.team.trim().toUpperCase();
-      config.token_env = tokenEnv;
-      break;
-    case "bondren":
-      config.origin = form.origin.trim().replace(/\/+$/, "");
-      config.token_env = tokenEnv;
-      break;
-    case "jira":
-      config.origin = form.origin.trim().replace(/\/+$/, "");
-      config.email = form.email.trim();
-      config.token_env = tokenEnv;
-      break;
-    default:
-      config.subdomain = form.subdomain.trim();
-      config.client_id = form.clientID.trim();
-      config.redirect_uri = form.redirectURI.trim();
-  }
-  return config;
-}
 
 function ConnectionForm({ source, status, onDone }: { source: TicketSource; status?: ConnectionStatus; onDone: () => void }) {
   const create = useCreateConnection();
@@ -134,7 +46,7 @@ function ConnectionForm({ source, status, onDone }: { source: TicketSource; stat
   // A blank stored token keeps the saved credential when editing; switching
   // away from stored mode sends an empty token so the server clears it.
   const input = (): ConnectionInput => {
-    const input: ConnectionInput = { label: form.label.trim(), config: configFrom(form) };
+    const input: ConnectionInput = { label: form.label.trim(), config: configFrom(form, status?.config) };
     if (form.credential === "stored" && form.token !== "") input.token = form.token;
     if (form.credential !== "stored" && editing) input.token = "";
     if (confirmReset) input.confirm_reset = true;

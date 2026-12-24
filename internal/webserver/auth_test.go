@@ -18,6 +18,7 @@ import (
 
 	"github.com/bondrenai/TriageLab/internal/auth"
 	"github.com/bondrenai/TriageLab/internal/investigation"
+	"github.com/bondrenai/TriageLab/internal/ticketflow"
 )
 
 const workerUUID = "00000000-0000-4000-8000-000000000001"
@@ -125,8 +126,37 @@ func TestLoginFailuresAndLockout(t *testing.T) {
 		w.Body.String() != `{"error":"Invalid username or password"}`+"\n" {
 		t.Fatalf("unknown account: %d %s", w.Code, w.Body)
 	}
+	// An unknown name is also locked after its fifth failure.
+	for range 4 {
+		if w := requestAs(s, nil, "POST", "/api/auth/login",
+			strings.NewReader(`{"username":"ghost","password":"whatever-1"}`)); w.Code != 401 {
+			t.Fatalf("unknown account: %d %s", w.Code, w.Body)
+		}
+	}
+	if w := requestAs(s, nil, "POST", "/api/auth/login",
+		strings.NewReader(`{"username":"ghost","password":"whatever-1"}`)); w.Code != 429 {
+		t.Fatalf("unknown account lockout: %d %s", w.Code, w.Body)
+	}
 	if w := requestAs(s, nil, "POST", "/api/auth/login", strings.NewReader(`not json`)); w.Code != 400 {
 		t.Fatalf("malformed login: %d", w.Code)
+	}
+}
+
+func TestParallelLoginsShareTheAttemptLimit(t *testing.T) {
+	s := newTestServer(t, nil)
+	codes := make(chan int)
+	for i := range 16 {
+		go func() {
+			codes <- requestAs(s, nil, "POST", "/api/auth/login",
+				strings.NewReader(fmt.Sprintf(`{"username":"admin","password":"wrong-password-%d"}`, i))).Code
+		}()
+	}
+	counts := map[int]int{}
+	for range 16 {
+		counts[<-codes]++
+	}
+	if counts[401] != 5 || counts[429] != 11 {
+		t.Fatalf("responses to 16 parallel guesses: %v", counts)
 	}
 }
 
@@ -174,6 +204,7 @@ func TestRoleEnforcement(t *testing.T) {
 		{"POST", "/api/agents/definition", strings.NewReader(`{"name":"x","model_ref":"m"}`)},
 		{"POST", "/api/sandboxes/definition", strings.NewReader(`{}`)},
 		{"POST", "/api/tickets/c/0a1b2c3d/procedure", strings.NewReader(`{}`)},
+		{"POST", "/api/tickets/c/0a1b2c3d/1/procedure-preview", strings.NewReader(`{}`)},
 		{"POST", "/api/tickets/c/0a1b2c3d/oauth/start", nil},
 		{"POST", "/api/tickets/connections", strings.NewReader(`{}`)},
 		{"DELETE", "/api/tickets/connections/0a1b2c3d", nil},
@@ -183,6 +214,14 @@ func TestRoleEnforcement(t *testing.T) {
 		if w := requestAs(s, user, attempt.method, attempt.path, attempt.body); w.Code != 403 {
 			t.Fatalf("user admin route %s %s: %d %s", attempt.method, attempt.path, w.Code, w.Body)
 		}
+	}
+
+	// Previewing a ticket with its saved procedures stays open to users.
+	if w := requestAs(s, user, "POST", "/api/tickets/c/0a1b2c3d/1/preview", nil); w.Code != 404 {
+		t.Fatalf("user ticket preview should pass the role gate: %d %s", w.Code, w.Body)
+	}
+	if w := requestAs(s, admin, "POST", "/api/tickets/c/0a1b2c3d/1/procedure-preview", strings.NewReader(`{}`)); w.Code != 404 {
+		t.Fatalf("admin procedure preview should pass the role gate: %d %s", w.Code, w.Body)
 	}
 
 	// Admins manage accounts and definitions (cluster errors differ from 403).
@@ -219,6 +258,18 @@ func TestAccountManagementAPI(t *testing.T) {
 	}
 	if w := create(`{"username":"ok.name","password":"short","role":"user"}`); w.Code != 400 {
 		t.Fatalf("weak password: %d", w.Code)
+	}
+	if w := create(`{"username":"ok.name","role":"admin"}`); w.Code != 400 {
+		t.Fatalf("missing password: %d", w.Code)
+	}
+	// Clearing a password could leave the workspace without an admin who can
+	// sign in.
+	if w := requestAs(s, admin, "POST", "/api/auth/admin/users/admin/password",
+		strings.NewReader(`{"password":""}`)); w.Code != 400 {
+		t.Fatalf("empty password: %d %s", w.Code, w.Body)
+	}
+	if w := requestAs(s, admin, "GET", "/api/settings", nil); w.Code != 200 {
+		t.Fatalf("a refused password change ended the session: %d", w.Code)
 	}
 
 	// Viewer sessions never touch account management.
@@ -413,6 +464,10 @@ func TestOIDCRedirectGlue(t *testing.T) {
 	}
 	if err = s.EnableAuth(users, provider); err != nil {
 		t.Fatal(err)
+	}
+
+	if s.checkTokenEnv(ticketflow.Config{TokenEnv: "TRIAGELAB_OIDC_CLIENT_SECRET"}) == nil {
+		t.Fatal("a ticket source may name the single sign-on client secret")
 	}
 
 	// The session endpoint advertises single sign-on.

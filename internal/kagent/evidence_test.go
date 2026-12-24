@@ -94,6 +94,57 @@ func TestPendingAndFailedStartsAreNotProof(t *testing.T) {
 	}
 }
 
+// The Go ADK omits args entirely for a call made without arguments.
+func TestCallsWithoutArgumentsHaveAnEmptyArgumentMap(t *testing.T) {
+	for name, data := range map[string]map[string]any{
+		"missing": {"id": "call", "name": "find_files"},
+		"null":    {"id": "call", "name": "find_files", "args": nil},
+	} {
+		empty := activityItem("function_call", map[string]any{"id": "call", "name": "find_files", "args": map[string]any{}}, false)
+		calls, err := ExtractToolCalls([]map[string]any{activityItem("function_call", data, false), empty})
+		if err != nil || len(calls) != 1 || calls[0].Args == nil || len(calls[0].Args) != 0 {
+			t.Fatalf("%s args: calls=%+v err=%v", name, calls, err)
+		}
+	}
+	malformed := activityItem("function_call", map[string]any{"id": "call", "name": "find_files", "args": "text"}, false)
+	if _, err := ExtractToolCalls([]map[string]any{malformed}); err == nil {
+		t.Fatal("non-object arguments accepted")
+	}
+}
+
+func TestMalformedStartIsFatalOnlyWhenItClaimsSuccess(t *testing.T) {
+	for name, change := range map[string]func(map[string]any){
+		"shell string":    func(args map[string]any) { args["command"] = "pytest -q" },
+		"null cwd":        func(args map[string]any) { args["cwd"] = nil },
+		"null env":        func(args map[string]any) { args["env"] = nil },
+		"non-string env":  func(args map[string]any) { args["env"] = map[string]any{"RETRIES": 3.0} },
+		"NUL in argument": func(args map[string]any) { args["command"] = []any{"python3", "a\x00b"} },
+	} {
+		for _, outcome := range []string{"rejected", "pending", "started"} {
+			for _, sandbox := range []string{"sandbox", "other"} {
+				items := activity()
+				args := dataPart(items[0])["args"].(map[string]any)
+				change(args)
+				args["sandbox_id"] = sandbox
+				if outcome == "rejected" {
+					dataPart(items[1])["response"] = map[string]any{"error": "invalid arguments", "isError": true}
+				}
+				if outcome == "pending" {
+					items = items[:1]
+				}
+				calls, err := ExtractToolCalls(items)
+				if err != nil {
+					t.Fatal(err)
+				}
+				starts, err := ProcessStarts(calls, "sandbox")
+				if fatal := outcome == "started" || sandbox == "other"; (err != nil) != fatal || len(starts) != 0 {
+					t.Errorf("%s, %s, %s: starts=%v err=%v", name, outcome, sandbox, starts, err)
+				}
+			}
+		}
+	}
+}
+
 func TestWrongSandboxEvenPendingReadRejected(t *testing.T) {
 	items := []map[string]any{activityItem("function_call", map[string]any{"id": "read", "name": "read_sandbox_file", "args": map[string]any{"sandbox_id": "other", "path": "file"}}, false)}
 	calls, err := ExtractToolCalls(items)

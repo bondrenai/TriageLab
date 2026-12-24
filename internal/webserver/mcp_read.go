@@ -211,7 +211,9 @@ func mcpEachProcess(saved map[string]any, visit func(int, map[string]any)) error
 	}
 	visitRound := func(record map[string]any, round int) error {
 		processes, ok := record["experiments"].([]any)
-		if !ok && record["experiments"] != nil || len(processes) > 32 {
+		// A round can overrun the experiment limit; maxReportBytes bounds the
+		// report and callers page what they return.
+		if !ok && record["experiments"] != nil {
 			return errors.New("The saved report has invalid process evidence")
 		}
 		seen := map[string]bool{}

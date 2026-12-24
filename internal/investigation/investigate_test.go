@@ -26,6 +26,7 @@ type recordedCall struct {
 type fixtureBackend struct {
 	calls          []recordedCall
 	state          string
+	task           string
 	createErrors   []error
 	sessionError   error
 	errorOnMessage bool
@@ -49,7 +50,7 @@ type fixtureBackend struct {
 }
 
 func newFixture() *fixtureBackend {
-	return &fixtureBackend{state: "TASK_STATE_COMPLETED", deleteFailures: map[string]int{}, killed: map[string]bool{}, failures: map[string][]error{}, retention: true}
+	return &fixtureBackend{state: "TASK_STATE_COMPLETED", task: "task", deleteFailures: map[string]int{}, killed: map[string]bool{}, failures: map[string][]error{}, retention: true}
 }
 
 func (f *fixtureBackend) injectedFailure(name string) error {
@@ -117,11 +118,11 @@ func (f *fixtureBackend) CallTool(ctx context.Context, name string, args map[str
 		}
 		result := map[string]any{"session": map[string]any{"id": "session", "state": "RUNTIME_STATE_READY"}}
 		if hasMessage {
-			result["turn"] = map[string]any{"task_id": "task", "state": "TASK_STATE_WORKING"}
+			result["turn"] = map[string]any{"task_id": f.task, "state": "TASK_STATE_WORKING"}
 		}
 		return result, nil
 	case "get_session":
-		turn := map[string]any{"task_id": "task", "state": f.state}
+		turn := map[string]any{"task_id": f.task, "state": f.state}
 		if f.summaryReply {
 			turn["reply"] = analysisText()
 		}
@@ -173,7 +174,7 @@ func (f *fixtureBackend) CallTool(ctx context.Context, name string, args map[str
 }
 
 func (f *fixtureBackend) TaskItems(_ context.Context, session, task string) ([]map[string]any, error) {
-	if session != "session" || task != "task" {
+	if session != "session" || task != f.task {
 		return nil, errors.New("unexpected fixture identity")
 	}
 	f.taskReads++
@@ -214,7 +215,7 @@ func (f *fixtureBackend) TaskItems(_ context.Context, session, task string) ([]m
 }
 
 func (f *fixtureBackend) CancelTask(_ context.Context, session, task string) error {
-	if session != "session" || task != "task" {
+	if session != "session" || task != f.task {
 		return errors.New("unexpected cancel identity")
 	}
 	f.canceled = true

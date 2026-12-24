@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -381,6 +383,31 @@ func TestBondrenConfirmDetectsIssueAndConversationChanges(t *testing.T) {
 				t.Fatalf("changed issue confirmed: %v", err)
 			}
 		})
+	}
+}
+
+func TestBondrenMessagesAreChronologicalInEitherDeliveryOrder(t *testing.T) {
+	f := newBondrenFixture(t)
+	oldestFirst, err := f.source.snapshot(t.Context(), 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page struct {
+		Items    []json.RawMessage `json:"items"`
+		PageInfo json.RawMessage   `json:"page_info"`
+	}
+	if err := json.Unmarshal([]byte(f.messages), &page); err != nil {
+		t.Fatal(err)
+	}
+	slices.Reverse(page.Items)
+	reversed, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.messages = string(reversed)
+	newestFirst, err := f.source.snapshot(t.Context(), 42)
+	if err != nil || !reflect.DeepEqual(newestFirst, oldestFirst) || newestFirst.Comments[2].ID != bondrenID(bondrenMessageC) {
+		t.Fatalf("messages are not oldest first: %+v, %v", newestFirst.Comments, err)
 	}
 }
 

@@ -3,6 +3,7 @@ package ticketflow
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -247,5 +248,29 @@ func TestVerifySourceValidatesBeforeRequest(t *testing.T) {
 		ClientID: "triagelab-local", RedirectURI: "http://127.0.0.1:8080" + OAuthCallbackPath,
 		Policy: Policy{Tag: "support"}}); err != nil {
 		t.Fatalf("Zendesk has nothing to verify before its OAuth flow: %v", err)
+	}
+}
+
+func TestSaveConnectionsRefusesRegistryItCouldNotLoad(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tickets")
+	condition := `ticket.subject == "` + strings.Repeat("x", 3900) + `"`
+	var connections []Connection
+	refused := false
+	for i := range maxConnections {
+		c := jiraConnection(fmt.Sprintf("0000000%d", i), "test-jira-api-token")
+		c.Config.Policy.MatchCondition, c.Config.Policy.AutoQuestionCondition, c.Config.Policy.AutoRunCondition = condition, condition, condition
+		err := SaveConnections(root, append(connections, c))
+		if err == nil {
+			connections = append(connections, c)
+		} else {
+			refused = true
+		}
+		loaded, loadErr := LoadConnections(root)
+		if loadErr != nil || len(loaded) != len(connections) {
+			t.Fatalf("registry unreadable after saving %d connections: %v", i+1, loadErr)
+		}
+	}
+	if !refused {
+		t.Fatal("oversized registry accepted")
 	}
 }

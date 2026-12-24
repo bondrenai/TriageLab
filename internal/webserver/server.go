@@ -96,6 +96,9 @@ type Server struct {
 	repoClient      repositoryClient
 	ticketMu        sync.RWMutex
 	ticketConns     []*ticketConn
+	ticketErrors    map[string]string
+	registryMu      sync.Mutex
+	reservedEnv     []string
 	gitops          *gitopsSync
 	deployments     *kagent.DeploymentReader
 	runDeployments  map[string]*kagent.DeploymentReader
@@ -347,7 +350,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(route, "/api/") || strings.HasPrefix(route, "/oauth/") {
 		var spanCtx context.Context
 		spanCtx, span = tracer().Start(r.Context(), "http "+route, trace.WithAttributes(
-			attribute.String("http.request.method", r.Method),
+			attribute.String("http.request.method", methodLabel(r.Method)),
 			attribute.String("route", route),
 		))
 		r = r.WithContext(spanCtx)

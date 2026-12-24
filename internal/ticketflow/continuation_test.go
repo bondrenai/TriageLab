@@ -53,6 +53,7 @@ func TestContinuationReservesExactInputsAndPreservesOriginalApproval(t *testing.
 	flow = noteTestFlow(t, dir, f)
 	a.Input.ID = "a-new-ingestion-id"
 	a.Config.TokenEnv = "REFRESHED_TICKET_CREDENTIAL"
+	a.Config.TokenFile = "/var/run/secrets/rotated/token"
 	a.Config.ManualAgents = map[string][]string{"new-manual-agent": {"lookup_docs"}}
 	if err := flow.ApproveContinuation(a, launch); err != nil {
 		t.Fatalf("same approved inputs could not recover after restart: %v", err)

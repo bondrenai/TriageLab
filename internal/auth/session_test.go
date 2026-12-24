@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -48,27 +50,122 @@ func TestSessionExpiry(t *testing.T) {
 	}
 }
 
+// tryLogin makes one attempt and reports whether it was evaluated.
+func tryLogin(t *testing.T, limiter *LoginLimiter, name string, succeed bool) bool {
+	t.Helper()
+	evaluated := false
+	admitted, err := limiter.Attempt(t.Context(), name, func() bool { evaluated = true; return succeed })
+	if err != nil || admitted != evaluated {
+		t.Fatalf("%s: admitted=%t evaluated=%t %v", name, admitted, evaluated, err)
+	}
+	return admitted
+}
+
+func newTestLimiter() (*LoginLimiter, *time.Time) {
+	limiter, clock := NewLoginLimiter(), time.Now()
+	limiter.now = func() time.Time { return clock }
+	return limiter, &clock
+}
+
 func TestLoginLimiterBlocksAfterFailures(t *testing.T) {
-	limiter := NewLoginLimiter()
-	for i := 0; i < 4; i++ {
-		if !limiter.Allowed("carol") {
+	limiter, _ := newTestLimiter()
+	for i := range 5 {
+		if !tryLogin(t, limiter, "carol", false) {
 			t.Fatalf("blocked after %d failures", i)
 		}
-		limiter.RecordFailure("carol")
 	}
-	if !limiter.Allowed("carol") {
-		t.Fatal("fifth attempt blocked early")
-	}
-	limiter.RecordFailure("carol")
-	if limiter.Allowed("carol") {
+	if tryLogin(t, limiter, "carol", true) {
 		t.Fatal("sixth attempt allowed during lockout")
 	}
-	if !limiter.Allowed("dave") {
+	if !tryLogin(t, limiter, "dave", true) {
 		t.Fatal("lockout leaked to another account")
 	}
-	limiter.RecordSuccess("carol")
-	if !limiter.Allowed("carol") {
-		t.Fatal("lockout survived success")
+	// A success clears the failures before it, so five more fit again.
+	for _, succeed := range []bool{false, false, false, false, true, false, false, false, false, false} {
+		if !tryLogin(t, limiter, "erin", succeed) {
+			t.Fatal("failures before a success still count")
+		}
+	}
+}
+
+func TestLoginLimiterLocksForEveryFailureCount(t *testing.T) {
+	limiter, clock := newTestLimiter()
+	for failures := 1; failures <= 200; failures++ {
+		if !tryLogin(t, limiter, "carol", false) {
+			t.Fatalf("still locked 15 minutes after failure %d", failures-1)
+		}
+		if failures < 5 {
+			continue
+		}
+		*clock = clock.Add(29 * time.Second)
+		if tryLogin(t, limiter, "carol", false) {
+			t.Fatalf("no 30-second lockout after %d consecutive failures", failures)
+		}
+		*clock = clock.Add(15*time.Minute - 29*time.Second)
+	}
+}
+
+func TestLoginLimiterCountsAttemptsStillBeingEvaluated(t *testing.T) {
+	limiter, clock := newTestLimiter()
+	for range 4 {
+		tryLogin(t, limiter, "carol", false)
+	}
+	// One attempt remains, and after a lockout there is again only one.
+	for _, state := range []string{"fifth attempt", "expired lockout"} {
+		if _, err := limiter.Attempt(t.Context(), "carol", func() bool {
+			if tryLogin(t, limiter, "carol", false) {
+				t.Errorf("%s: a second guess was evaluated at the same time", state)
+			}
+			return false
+		}); err != nil {
+			t.Fatal(err)
+		}
+		*clock = clock.Add(30 * time.Second)
+	}
+}
+
+func TestLoginLimiterCancelledAttemptLeavesNothingBehind(t *testing.T) {
+	limiter, _ := newTestLimiter()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range concurrentLogins {
+		limiter.slots <- struct{}{}
+	}
+	for range 10 {
+		if admitted, err := limiter.Attempt(ctx, "carol", func() bool {
+			t.Error("evaluated without a free slot")
+			return true
+		}); admitted || err == nil {
+			t.Fatalf("admitted=%t %v", admitted, err)
+		}
+	}
+	for range concurrentLogins {
+		<-limiter.slots
+	}
+	if len(limiter.attempts) != 0 || !tryLogin(t, limiter, "carol", true) {
+		t.Fatal("a cancelled attempt counted against the account")
+	}
+	if len(limiter.attempts) != 0 || len(limiter.slots) != 0 {
+		t.Fatal("a finished attempt kept its entry or slot")
+	}
+}
+
+func TestLoginLimiterFloodIsBoundedAndKeepsLockouts(t *testing.T) {
+	limiter, clock := newTestLimiter()
+	for range 5 {
+		tryLogin(t, limiter, "admin", false)
+	}
+	for i := range maxLoginNames + 100 {
+		*clock = clock.Add(time.Microsecond)
+		if !tryLogin(t, limiter, fmt.Sprintf("ghost%d", i), false) {
+			t.Fatalf("new name refused after %d others", i)
+		}
+	}
+	if len(limiter.attempts) != maxLoginNames {
+		t.Fatalf("limiter holds %d names, want %d", len(limiter.attempts), maxLoginNames)
+	}
+	if tryLogin(t, limiter, "admin", true) {
+		t.Fatal("failures for other names cleared a lockout")
 	}
 }
 

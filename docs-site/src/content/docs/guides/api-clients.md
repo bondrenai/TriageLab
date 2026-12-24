@@ -28,6 +28,10 @@ A client with only `investigations:run` sees nothing but its own runs. Grant
 workspace's history — reports can contain customer data from tickets. Every
 scope or secret change ends that client's outstanding tokens immediately.
 
+Runs belong to the client ID, not to one registration of it. If you delete a
+client and later create another with the same ID, the new client can read and
+steer the old one's runs. Choose a new ID for a different application.
+
 ## Get a token
 
 The client credentials grant (RFC 6749 section 4.4) at `POST /oauth/token`,

@@ -3,10 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
-	"net"
-	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -21,12 +18,15 @@ var (
 	envVarName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 	headerToken   = regexp.MustCompile(`^[!#$%&'*+.^_|~A-Za-z0-9-]{1,128}$`)
 	snapshotRoute = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://\S{1,509}$`)
+	// egressOrigin and authPrefix are the patterns of the pinned EgressPolicy CRD.
+	egressOrigin = regexp.MustCompile(`^https?://(\*\.([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)+|([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*)[a-z]([-a-z0-9]{0,61}[a-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$`)
+	authPrefix   = regexp.MustCompile(`^[^\x00-\x08\x0a-\x1f\x7f]*$`)
 	// The egress gateway injects authentication headers; hop-by-hop and
 	// cookie headers are managed by the gateway itself upstream.
 	restrictedHeaders = map[string]bool{
 		"connection": true, "keep-alive": true, "proxy-authenticate": true, "proxy-authorization": true,
 		"te": true, "trailer": true, "transfer-encoding": true, "upgrade": true,
-		"cookie": true, "set-cookie": true,
+		"cookie": true, "set-cookie": true, "host": true, "content-length": true,
 	}
 )
 
@@ -100,8 +100,14 @@ func RenderEgressPolicyDefinition(namespace string, d EgressPolicyDefinition) ([
 			if !headerToken.MatchString(destination.Header) || restrictedHeaders[strings.ToLower(destination.Header)] {
 				return nil, fmt.Errorf("egress authentication header must be a valid, non-restricted header name")
 			}
-			if len(destination.Prefix) > 256 || strings.ContainsRune(destination.Prefix, 0) {
-				return nil, fmt.Errorf("egress authentication prefix must be at most 256 bytes without NUL")
+			if strings.Contains(destination.Origin, "*") {
+				return nil, fmt.Errorf("egress authentication requires an exact origin, not a wildcard")
+			}
+			if len(destination.Prefix) > 256 || !authPrefix.MatchString(destination.Prefix) {
+				return nil, fmt.Errorf("egress authentication prefix must be at most 256 bytes without control characters")
+			}
+			if destination.SecretName == "" {
+				return nil, fmt.Errorf("egress authentication needs a Secret name and key")
 			}
 			if err := validateSecretRef(destination.SecretName, destination.SecretKey); err != nil {
 				return nil, fmt.Errorf("egress authentication: %w", err)
@@ -179,43 +185,14 @@ func (d SandboxTemplateDefinition) spec() (map[string]any, error) {
 	return spec, nil
 }
 
-// validOrigin accepts a scheme, DNS hostname or IP with an optional port, and
-// at most one leftmost wildcard label, matching the pinned EgressPolicy CRD.
+// validOrigin accepts a scheme, DNS hostname, and optional port, and at most one
+// leftmost wildcard label, matching the pinned EgressPolicy CRD.
 func validOrigin(origin string) error {
-	if len(origin) > 2048 {
-		return fmt.Errorf("destination origins must be at most 2048 bytes")
+	if len(origin) > 270 {
+		return fmt.Errorf("destination origins must be at most 270 bytes")
 	}
-	parsed, err := url.Parse(origin)
-	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") {
-		return fmt.Errorf("destination origins must start with https:// or http://")
-	}
-	if parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.RawFragment != "" {
-		return fmt.Errorf("destination origins carry only a scheme, host, and optional port")
-	}
-	if port := parsed.Port(); port != "" {
-		number, err := strconv.Atoi(port)
-		if err != nil || number < 1 || number > 65535 {
-			return fmt.Errorf("destination origin ports must be between 1 and 65535")
-		}
-	}
-	host := parsed.Hostname()
-	if host == "*" {
-		return fmt.Errorf("wildcard destinations must name a domain such as https://*.example.com")
-	}
-	host = strings.TrimPrefix(host, "*.")
-	if strings.Contains(host, "*") {
-		return fmt.Errorf("a wildcard may replace only the leftmost domain label")
-	}
-	if net.ParseIP(host) != nil {
-		return nil
-	}
-	if host == "" || len(host) > 253 {
-		return fmt.Errorf("destination origins need a DNS hostname or address")
-	}
-	for _, label := range strings.Split(host, ".") {
-		if len(label) == 0 || len(label) > 63 || !dnsLabel.MatchString(label) {
-			return fmt.Errorf("destination origin hosts must be DNS names or addresses")
-		}
+	if !egressOrigin.MatchString(origin) {
+		return fmt.Errorf("destination origins must be http:// or https:// with a lowercase DNS hostname and optional port, such as https://api.example.com or https://*.example.com; IP addresses and paths are not supported")
 	}
 	return nil
 }

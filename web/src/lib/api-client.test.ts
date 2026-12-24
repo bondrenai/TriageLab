@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { APIError, request } from "./api-client.ts";
+import { APIError, request, retainedData } from "./api-client.ts";
 
 test("request dispatches triagelab:unauthorized on 401 except for /api/auth/login", async () => {
   const originalFetch = globalThis.fetch;
@@ -33,4 +33,13 @@ test("request dispatches triagelab:unauthorized on 401 except for /api/auth/logi
     globalThis.fetch = originalFetch;
     globalThis.window = originalWindow;
   }
+});
+
+test("a failed refresh keeps the last good data until access is refused", () => {
+  const report = { run_id: "r1" };
+  assert.equal(retainedData(report, null), report);
+  assert.equal(retainedData(report, new TypeError("Failed to fetch")), report);
+  assert.equal(retainedData(report, new APIError("Bad gateway", 502)), report);
+  for (const status of [401, 403, 404]) assert.equal(retainedData(report, new APIError("Refused", status)), undefined);
+  assert.equal(retainedData(undefined, new TypeError("Failed to fetch")), undefined);
 });
