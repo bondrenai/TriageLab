@@ -3,16 +3,22 @@ name: Live verification
 # Builds a disposable kind cluster on the runner at the repository's pins and
 # exercises the real kagent/Substrate deployment: the sandbox boundary without
 # a model, then a model-backed investigation, pause/resume, in-flight steer,
-# and missing-orders demonstration. The model-backed checks call the model
-# provider and incur charges; the schedule is the cost dial.
+# and missing-orders demonstration. Manual dispatches with code_search=true
+# also build and deploy triagelab-code-search and check its Streamable HTTP MCP
+# tool surface (no model calls; does not prove kagent tool invocation or
+# private repo auth). The model-backed checks call the model provider and incur
+# charges; the schedule is the cost dial.
 # The install opts into the pinned controller fork so the pause check
 # exercises durable retention.
 # Nothing here reaches a shared or production cluster. The kind and kagent CLI
 # pins follow docs/development.md; the Helm pin is carried over from the
 # recorded rc3 runs.
 on:
+  # Weekly (Mondays at 06:17 UTC) instead of daily to limit model charges.
+  # This workflow stays disabled on GitHub until explicitly re-enabled with
+  # `gh workflow enable live.yml`.
   schedule:
-    - cron: "17 6 * * *"
+    - cron: "17 6 * * 1"
   push:
     branches: [main]
     paths:
@@ -32,6 +38,11 @@ on:
         type: choice
         options: [gvisor, microvm, both]
         default: gvisor
+      code_search:
+        description: Build and deploy triagelab-code-search and check its MCP tool surface (no model calls)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -104,12 +115,40 @@ jobs:
         run: |
           kind create cluster --name triagelab --image kindest/node:v1.35.0 \
             --config "$KIND_CONFIG" --wait 120s
+      - name: Build and load the code-search image
+        id: code-search-image
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.code_search }}
+        run: |
+          repo=localhost/triagelab-code-search
+          tag="$repo:live"
+          docker build --tag "$tag" .
+          kind load docker-image "$tag" --name triagelab
+          digest=""
+          for node in $(kind get nodes --name triagelab); do
+            node_digest="$(docker exec "$node" ctr -n k8s.io images ls | awk -v ref="$tag" '$1 == ref {print $3; exit}')"
+            if ! [[ "$node_digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+              echo "Could not determine sha256 digest for $tag on $node (got: $node_digest)" >&2
+              exit 1
+            fi
+            if [ -n "$digest" ] && [ "$node_digest" != "$digest" ]; then
+              echo "Image digest mismatch across nodes: $digest vs $node_digest" >&2
+              exit 1
+            fi
+            digest="$node_digest"
+            docker exec "$node" ctr -n k8s.io images tag --force "$tag" "$repo@$digest"
+          done
+          if [ -z "$digest" ]; then
+            echo "No kind nodes found for cluster triagelab" >&2
+            exit 1
+          fi
+          echo "image=$repo@$digest" >> "$GITHUB_OUTPUT"
       - name: Install kagent, Substrate, and the investigator
         id: install
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           TRIAGELAB_SANDBOX_CLASS: ${{ matrix.sandbox_class }}
           TRIAGELAB_CONTROLLER: fork
+          TRIAGELAB_CODE_SEARCH_IMAGE: ${{ steps.code-search-image.outputs.image }}
         run: bash scripts/install-dev.sh
       - name: Confirm the WorkerPool backend
         env:
@@ -146,6 +185,10 @@ jobs:
         env:
           TRIAGELAB_REPORT_DIR: ${{ runner.temp }}/reports
         run: bash scripts/live-verify.sh sandbox
+      - name: Check the deployed code-search MCP tool surface without a model
+        id: code_search
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.code_search && steps.install.outcome == 'success' }}
+        run: bash scripts/live-verify.sh code-search
       - name: Run the genuine investigation
         id: investigation
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -175,6 +218,8 @@ jobs:
         env:
           SANDBOX_CLASS: ${{ matrix.sandbox_class }}
           SANDBOX_OUTCOME: ${{ steps.sandbox.outcome }}
+          CODE_SEARCH_ENABLED: ${{ github.event_name == 'workflow_dispatch' && inputs.code_search }}
+          CODE_SEARCH_OUTCOME: ${{ steps.code_search.outcome }}
           INVESTIGATION_OUTCOME: ${{ steps.investigation.outcome }}
           PAUSE_OUTCOME: ${{ steps.pause.outcome }}
           STEER_OUTCOME: ${{ steps.steer.outcome }}
@@ -185,10 +230,15 @@ jobs:
             echo "| Check | Calls the model | Outcome |"
             echo "| --- | --- | --- |"
             echo "| Sandbox upload, egress denial, termination, deletion | no | ${SANDBOX_OUTCOME:-not run} |"
+            echo "| Code-search MCP tool surface (optional) | no | ${CODE_SEARCH_OUTCOME:-not run} |"
             echo "| Investigation | yes | ${INVESTIGATION_OUTCOME:-not run} |"
             echo "| Pause and resume | yes | ${PAUSE_OUTCOME:-not run} |"
             echo "| In-flight steering | yes | ${STEER_OUTCOME:-not run} |"
             echo "| Missing-orders demonstration | yes | ${DEMO_OUTCOME:-not run} |"
+            if [ "$CODE_SEARCH_ENABLED" = true ]; then
+              echo ""
+              echo "The code-search check proves only that the deployed kmcp \`MCPServer\` (\`triagelab-code-search\`) answers Streamable HTTP \`initialize\` and \`tools/list\` with \`search_code\`, \`find_files\`, and \`read_code\`; it does not prove a model calling those tools through kagent, repository indexing/search, or private repository authentication."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the reports
         if: always()
@@ -204,8 +254,12 @@ jobs:
           kubectl --context kind-triagelab get nodes -o wide || true
           kubectl --context kind-triagelab get sandboxconfigs || true
           kubectl --context kind-triagelab -n kagent get workerpools,sandboxtemplates,agents,pods -o wide || true
+          kubectl --context kind-triagelab -n kagent get mcpservers.kagent.dev,remotemcpservers -o wide || true
           kubectl --context kind-triagelab -n kagent describe workerpool kagent-default || true
           kubectl --context kind-triagelab -n kagent describe sandboxtemplate triagelab-python || true
+          if kubectl --context kind-triagelab -n kagent get mcpserver.kagent.dev triagelab-code-search >/dev/null 2>&1; then
+            kubectl --context kind-triagelab -n kagent describe mcpserver.kagent.dev triagelab-code-search || true
+          fi
           kubectl --context kind-triagelab -n ate-system get pods -o wide || true
       - name: Delete the cluster
         if: always()

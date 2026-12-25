@@ -169,8 +169,11 @@ func TestLiveInvestigation(t *testing.T) {
 			}
 		})
 	}
+	// Optional caller-supplied label; kagent 1.0.0 does not expose model name or token usage on the wire.
+	model := strings.TrimSpace(os.Getenv("TRIAGELAB_MODEL"))
 	card := corpus.Scorecard{
-		GeneratedAt: time.Now().UTC().Format(time.RFC3339), Agent: config.Agent, Template: config.Template,
+		GeneratedAt: time.Now().UTC().Format(time.RFC3339), Commit: corpus.BuildCommit(),
+		Agent: config.Agent, Model: model, Template: config.Template,
 		KAgent: kagent.Version, Total: len(scores), Cases: scores,
 	}
 	for _, score := range scores {

@@ -81,6 +81,10 @@ func Manifest(image, codeSearchImage, codeSearchSecret string) ([]byte, error) {
 		}
 	}
 	if codeSearchImage != "" {
+		const (
+			codeSearchName = "triagelab-code-search"
+			codeSearchPort = 8084
+		)
 		var secrets []string
 		if codeSearchSecret != "" {
 			secrets = []string{codeSearchSecret}
@@ -88,7 +92,7 @@ func Manifest(image, codeSearchImage, codeSearchSecret string) ([]byte, error) {
 		mcpSpec, remoteSpec, err := (MCPDeployment{
 			Image:     codeSearchImage,
 			Transport: "http",
-			Port:      8084,
+			Port:      codeSearchPort,
 			Path:      "/mcp",
 			Command:   "/usr/local/bin/triagelab",
 			Args:      []string{"code-search-mcp", "--config", "/configmaps/triagelab-code-search-repos/repositories.json", "--listen", ":8084", "--cache", "/tmp/triagelab-code-search"},
@@ -99,16 +103,74 @@ func Manifest(image, codeSearchImage, codeSearchSecret string) ([]byte, error) {
 			SecretRefs:    secrets,
 			ConfigMapRefs: []string{"triagelab-code-search-repos"},
 			Timeout:       "60s",
-		}).specs(namespace, "triagelab-code-search")
+		}).specs(namespace, codeSearchName)
 		if err != nil {
 			return nil, err
 		}
 		items := value["items"].([]any)
 		items = append(items,
-			kmcpResource(namespace, "MCPServer", "triagelab-code-search", mcpSpec),
-			resource(namespace, "RemoteMCPServer", "triagelab-code-search", remoteSpec),
+			kmcpResource(namespace, "MCPServer", codeSearchName, mcpSpec),
+			resource(namespace, "RemoteMCPServer", codeSearchName, remoteSpec),
+			codeSearchNetworkPolicy(namespace, codeSearchName, codeSearchPort),
 		)
 		value["items"] = items
 	}
 	return json.MarshalIndent(value, "", "  ")
+}
+
+// codeSearchNetworkPolicy restricts ingress on the unauthenticated code-search
+// MCP endpoint to the two verified kagent 1.0.0 callers: the kagent controller
+// (RemoteMCPServer tool discovery) in the same namespace and Substrate's
+// atenet-egress gateway (Actor runtime tool calls) in ate-system. The
+// podSelector matches kmcp v0.4.0's default MCPServer pod labels.
+//
+// Egress is intentionally unrestricted because the server fetches GitHub API
+// metadata and archives over HTTPS and resolves DNS; an unverified egress rule
+// could break non-default cluster resolvers or rotating GitHub endpoints.
+// Enforcement requires a CNI that implements Kubernetes NetworkPolicy.
+func codeSearchNetworkPolicy(namespace, name string, port int) map[string]any {
+	return map[string]any{
+		"apiVersion": "networking.k8s.io/v1",
+		"kind":       "NetworkPolicy",
+		"metadata":   map[string]string{"name": name, "namespace": namespace},
+		"spec": map[string]any{
+			"podSelector": map[string]any{
+				"matchLabels": map[string]string{
+					"app.kubernetes.io/name":       name,
+					"app.kubernetes.io/instance":   name,
+					"app.kubernetes.io/managed-by": "kmcp",
+				},
+			},
+			"policyTypes": []string{"Ingress"},
+			"ingress": []map[string]any{{
+				"from": []map[string]any{
+					{
+						"podSelector": map[string]any{
+							"matchLabels": map[string]string{
+								"app.kubernetes.io/component": "controller",
+								"app.kubernetes.io/instance":  "kagent",
+								"app.kubernetes.io/name":      "kagent",
+							},
+						},
+					},
+					{
+						"namespaceSelector": map[string]any{
+							"matchLabels": map[string]string{
+								"kubernetes.io/metadata.name": "ate-system",
+							},
+						},
+						"podSelector": map[string]any{
+							"matchLabels": map[string]string{
+								"app": "atenet-egress",
+							},
+						},
+					},
+				},
+				"ports": []map[string]any{{
+					"protocol": "TCP",
+					"port":     port,
+				}},
+			}},
+		},
+	}
 }

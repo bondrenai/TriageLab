@@ -113,13 +113,20 @@ checks the snapshots out itself.
 
 A scorecard is written beside the reports of every run, whether or not the
 run passed: `corpus-scorecard-<UTC time>.json` when `TRIAGELAB_REPORT_DIR` is
-set. It records the agent, template, and kagent version, and for each case its
-track (`source` names the upstream issue), the accepted outcomes, the outcome
-the investigator reported, the number of experiments, the duration, and every
-miss. To compare investigators or models, give
-each one its own configuration file and report directory, run the same
-selection against each, and tabulate the scorecards by report directory and
-track:
+set. It records the agent, template, and kagent version, plus optional `commit`
+(the TriageLab VCS revision from Go build metadata, with `-dirty` when the
+working tree was modified) and `model` (set from `TRIAGELAB_MODEL` and redacted
+when the scorecard is written). Both optional fields are omitted when unset or
+unavailable so older scorecards remain compatible. Pinned kagent `v1.0.0` does
+not expose token usage or the resolved model name on the wire (`get_task`, task
+receipts, or A2A metadata), so scorecards do not record token counts and `model`
+reflects only the caller-supplied `TRIAGELAB_MODEL` label. For each case, the
+scorecard records its track (`source` names the upstream issue), the accepted
+outcomes, the outcome the investigator reported, the number of experiments, the
+duration, and every miss. To compare investigators or models, give each one its
+own configuration file and report directory, optionally pass `TRIAGELAB_MODEL`
+to label the run, run the same selection against each, and tabulate the
+scorecards by report directory and track:
 
 ```sh
 for run in a b; do

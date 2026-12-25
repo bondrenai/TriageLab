@@ -63,7 +63,7 @@ func TestManifestEmitsCodeSearchMCPServerWithoutOverridingSandbox(t *testing.T) 
 		t.Fatal(err)
 	}
 	sandboxCount := 0
-	foundMCP, foundRemote, foundAgentBinding := false, false, false
+	foundMCP, foundRemote, foundAgentBinding, foundNetPol := false, false, false, false
 	for _, item := range manifest.Items {
 		switch item.Kind {
 		case "SandboxTemplate":
@@ -78,14 +78,46 @@ func TestManifestEmitsCodeSearchMCPServerWithoutOverridingSandbox(t *testing.T) 
 			if item.Metadata.Name == "triagelab-code-search" && item.Spec["url"] == "http://triagelab-code-search.kagent.svc.cluster.local:8084/mcp" {
 				foundRemote = true
 			}
+		case "NetworkPolicy":
+			if item.APIVersion == "networking.k8s.io/v1" && item.Metadata.Name == "triagelab-code-search" {
+				spec, _ := json.Marshal(item.Spec)
+				foundNetPol = strings.Contains(string(spec), `"policyTypes":["Ingress"]`) &&
+					strings.Contains(string(spec), `"port":8084`) &&
+					strings.Contains(string(spec), `"app.kubernetes.io/managed-by":"kmcp"`) &&
+					strings.Contains(string(spec), `"app.kubernetes.io/name":"triagelab-code-search"`) &&
+					strings.Contains(string(spec), `"app.kubernetes.io/component":"controller"`) &&
+					strings.Contains(string(spec), `"kubernetes.io/metadata.name":"ate-system"`) &&
+					strings.Contains(string(spec), `"app":"atenet-egress"`) &&
+					!strings.Contains(string(spec), `"egress"`)
+			}
 		case "AgentTemplate":
 			if strings.Contains(out.String(), `"search_code"`) && strings.Contains(out.String(), `"triagelab-code-search"`) {
 				foundAgentBinding = true
 			}
 		}
 	}
-	if sandboxCount != 1 || !foundMCP || !foundRemote || !foundAgentBinding {
-		t.Fatalf("unexpected manifest: sandboxes=%d mcp=%v remote=%v binding=%v", sandboxCount, foundMCP, foundRemote, foundAgentBinding)
+	if sandboxCount != 1 || !foundMCP || !foundRemote || !foundAgentBinding || !foundNetPol {
+		t.Fatalf("unexpected manifest: sandboxes=%d mcp=%v remote=%v binding=%v netpol=%v", sandboxCount, foundMCP, foundRemote, foundAgentBinding, foundNetPol)
+	}
+}
+
+func TestManifestOmitsCodeSearchNetworkPolicyWhenUnset(t *testing.T) {
+	var out, errout bytes.Buffer
+	if code := run(t.Context(), []string{"manifest"}, &out, &errout); code != 0 {
+		t.Fatal(errout.String())
+	}
+	var manifest struct {
+		Items []struct {
+			Kind string
+		}
+	}
+	if err := json.Unmarshal(out.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range manifest.Items {
+		if item.Kind == "NetworkPolicy" || item.Kind == "MCPServer" {
+			t.Fatalf("unexpected %s without --code-search-image", item.Kind)
+		}
 	}
 }
 

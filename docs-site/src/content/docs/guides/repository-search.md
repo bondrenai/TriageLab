@@ -18,7 +18,7 @@ helm install kmcp-crds oci://ghcr.io/kagent-dev/kmcp/helm/kmcp-crds --version 0.
 helm install kmcp oci://ghcr.io/kagent-dev/kmcp/helm/kmcp --version 0.4.0 --namespace kagent
 ```
 
-2. Render the workspace manifest with your digest-pinned TriageLab image to include the `triagelab-code-search` `MCPServer`, its paired `RemoteMCPServer`, and the tool bindings on `triagelab-investigator`:
+2. Render the workspace manifest with your digest-pinned TriageLab image to include the `triagelab-code-search` `MCPServer`, its paired `RemoteMCPServer`, its ingress `NetworkPolicy`, and the tool bindings on `triagelab-investigator`:
 
 ```sh
 triagelab manifest \
@@ -58,7 +58,14 @@ kubectl --namespace kagent create secret generic github-code-search \
 
 A token saved with **Store a token on the server** stays in the workspace. The code-search server cannot read it, so its tools report HTTP 404 for a private repository.
 
-The code-search endpoint has no authentication of its own. Any pod that can reach its Service can read the source of every registered repository, including private ones. Restrict ingress to kagent with a NetworkPolicy before you register a private repository, and keep the Service inside the cluster.
+The code-search endpoint has no authentication of its own. Any pod that can reach its Service can read the source of every registered repository, including private ones. The rendered manifest includes an ingress-only `networking.k8s.io/v1` `NetworkPolicy` named `triagelab-code-search` targeting pods labeled `app.kubernetes.io/name: triagelab-code-search`, `app.kubernetes.io/instance: triagelab-code-search`, and `app.kubernetes.io/managed-by: kmcp` (the defaults set by `kmcp` `v0.4.0`). It allows TCP port `8084` only from:
+
+- the `kagent` controller pod in the `kagent` namespace (`app.kubernetes.io/component: controller`, `app.kubernetes.io/instance: kagent`, `app.kubernetes.io/name: kagent`) for `RemoteMCPServer` tool discovery, and
+- Agent Substrate's `atenet-egress` pod in `ate-system` (`kubernetes.io/metadata.name: ate-system` and `app: atenet-egress`), through which Actor runtime tool calls arrive.
+
+Egress is intentionally left unrestricted because the server resolves DNS and fetches GitHub API metadata and archives over HTTPS. If you install kagent, Substrate, or `kmcp` into different namespaces or release names, update the policy selectors to match.
+
+Kubernetes enforces `NetworkPolicy` only when the cluster's CNI supports it; kind's default `kindnet` does not enforce `NetworkPolicy` unless configured with a policy-enforcing CNI (such as Calico or Cilium). Keep the Service inside the cluster, and note that endpoint authentication and per-run repository scoping remain open: any allowed caller—or any pod on a cluster without policy enforcement—can read every repository in the allowlist.
 
 A full commit SHA is accepted when GitHub serves it under the repository's name, which includes commits that exist only in a fork, so check where a SHA from a ticket or issue comes from before you rely on it.
 
