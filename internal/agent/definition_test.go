@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -238,5 +239,131 @@ func TestModelRejectsAPIFormatItCannotRender(t *testing.T) {
 				t.Fatal("unsupported API format accepted")
 			}
 		})
+	}
+}
+
+func TestManifestCodeSearchNetworkPolicy(t *testing.T) {
+	type labelSelector struct {
+		MatchLabels map[string]string `json:"matchLabels"`
+	}
+	type item struct {
+		APIVersion string            `json:"apiVersion"`
+		Kind       string            `json:"kind"`
+		Metadata   map[string]string `json:"metadata"`
+		Spec       json.RawMessage   `json:"spec"`
+	}
+	decode := func(data []byte) []item {
+		t.Helper()
+		var bundle struct {
+			Items []item `json:"items"`
+		}
+		if err := json.Unmarshal(data, &bundle); err != nil {
+			t.Fatal(err)
+		}
+		return bundle.Items
+	}
+
+	// Without a code-search image, no NetworkPolicy is emitted.
+	withoutSearch, err := Manifest("", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range decode(withoutSearch) {
+		if it.Kind == "NetworkPolicy" || it.Kind == "MCPServer" {
+			t.Fatalf("unexpected %s without code-search image", it.Kind)
+		}
+	}
+
+	// With a code-search image, an ingress-only NetworkPolicy targets the kmcp
+	// pod labels and allows only the kagent controller and Substrate egress gateway.
+	image := "ghcr.io/bondrenai/triagelab@sha256:" + strings.Repeat("a", 64)
+	withSearch, err := Manifest("", image, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var (
+		netPolCount        int
+		netPol             item
+		controllerSelector map[string]string
+		mcpTargetPort      int
+	)
+	for _, it := range decode(withSearch) {
+		switch {
+		case it.Kind == "Service" && it.Metadata["name"] == "triagelab-tools":
+			var svc struct {
+				Selector map[string]string `json:"selector"`
+			}
+			if err := json.Unmarshal(it.Spec, &svc); err != nil {
+				t.Fatal(err)
+			}
+			controllerSelector = svc.Selector
+		case it.Kind == "MCPServer" && it.Metadata["name"] == "triagelab-code-search":
+			var mcp struct {
+				HTTPTransport struct {
+					TargetPort int `json:"targetPort"`
+				} `json:"httpTransport"`
+			}
+			if err := json.Unmarshal(it.Spec, &mcp); err != nil {
+				t.Fatal(err)
+			}
+			mcpTargetPort = mcp.HTTPTransport.TargetPort
+		case it.Kind == "NetworkPolicy":
+			netPolCount++
+			netPol = it
+		}
+	}
+	if netPolCount != 1 {
+		t.Fatalf("NetworkPolicy count = %d, want 1", netPolCount)
+	}
+	if netPol.APIVersion != "networking.k8s.io/v1" || netPol.Metadata["name"] != "triagelab-code-search" || netPol.Metadata["namespace"] != "kagent" {
+		t.Fatalf("unexpected NetworkPolicy header: %+v", netPol)
+	}
+	var spec struct {
+		PodSelector labelSelector `json:"podSelector"`
+		PolicyTypes []string      `json:"policyTypes"`
+		Ingress     []struct {
+			From []struct {
+				NamespaceSelector *labelSelector `json:"namespaceSelector"`
+				PodSelector       *labelSelector `json:"podSelector"`
+			} `json:"from"`
+			Ports []struct {
+				Protocol string `json:"protocol"`
+				Port     int    `json:"port"`
+			} `json:"ports"`
+		} `json:"ingress"`
+		Egress json.RawMessage `json:"egress"`
+	}
+	if err := json.Unmarshal(netPol.Spec, &spec); err != nil {
+		t.Fatal(err)
+	}
+	wantTarget := map[string]string{
+		"app.kubernetes.io/name":       "triagelab-code-search",
+		"app.kubernetes.io/instance":   "triagelab-code-search",
+		"app.kubernetes.io/managed-by": "kmcp",
+	}
+	if !maps.Equal(spec.PodSelector.MatchLabels, wantTarget) {
+		t.Fatalf("podSelector = %v, want %v", spec.PodSelector.MatchLabels, wantTarget)
+	}
+	if len(spec.PolicyTypes) != 1 || spec.PolicyTypes[0] != "Ingress" || len(spec.Egress) != 0 {
+		t.Fatalf("expected ingress-only policy, got policyTypes=%v egress=%s", spec.PolicyTypes, spec.Egress)
+	}
+	if len(spec.Ingress) != 1 || len(spec.Ingress[0].From) != 2 || len(spec.Ingress[0].Ports) != 1 {
+		t.Fatalf("unexpected ingress rules: %+v", spec.Ingress)
+	}
+	controllerPeer := spec.Ingress[0].From[0]
+	if controllerPeer.NamespaceSelector != nil || controllerPeer.PodSelector == nil || !maps.Equal(controllerPeer.PodSelector.MatchLabels, controllerSelector) {
+		t.Fatalf("controller peer = %+v, want same-namespace match %v", controllerPeer, controllerSelector)
+	}
+	egressPeer := spec.Ingress[0].From[1]
+	wantEgressNS := map[string]string{"kubernetes.io/metadata.name": "ate-system"}
+	wantEgressPod := map[string]string{"app": "atenet-egress"}
+	if egressPeer.NamespaceSelector == nil || egressPeer.PodSelector == nil ||
+		!maps.Equal(egressPeer.NamespaceSelector.MatchLabels, wantEgressNS) ||
+		!maps.Equal(egressPeer.PodSelector.MatchLabels, wantEgressPod) {
+		t.Fatalf("egress gateway peer = %+v, want ns=%v pod=%v", egressPeer, wantEgressNS, wantEgressPod)
+	}
+	port := spec.Ingress[0].Ports[0]
+	if port.Protocol != "TCP" || port.Port != mcpTargetPort || port.Port != 8084 {
+		t.Fatalf("port = %+v, want TCP/%d", port, mcpTargetPort)
 	}
 }
