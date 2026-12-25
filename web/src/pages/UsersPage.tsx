@@ -1,12 +1,58 @@
 import { useState } from "react";
-import { Check, Plus, UserCog, X } from "lucide-react";
+import { Check, Plus, RefreshCw, UserCog, X } from "lucide-react";
 import {
-  useAccounts, useCreateAccount, useRemoveAccount, useSession, useSetAccountPassword, useUpdateAccount,
+  useAccounts, useAuditLog, useCreateAccount, useRemoveAccount, useSession, useSetAccountPassword, useUpdateAccount,
 } from "../hooks/use-auth";
-import { roleAtLeast, type Account, type Role } from "../lib/auth";
-import { Button, ErrorPlate, Loading, Panel, PageTitle, Stamp } from "../components/ui";
+import { roleAtLeast, type Account, type AuditEntry, type Role } from "../lib/auth";
+import { formatDate } from "../lib/investigations";
+import { Button, ErrorPlate, Loading, Panel, PageTitle, Stamp, type StampHue } from "../components/ui";
 
 const ROLES: Role[] = ["viewer", "user", "admin"];
+const AUDIT_LIMITS = [25, 50, 100, 250, 500] as const;
+
+const auditOutcomeHue = (outcome: string): StampHue => {
+  const value = outcome.toLowerCase();
+  if (value === "ok" || value === "accepted") return "green";
+  if (value === "denied" || value === "rejected" || value === "error" || value === "failed") return "red";
+  return "gray";
+};
+
+function AuditLogPanel({ enabled }: { enabled: boolean }) {
+  const [limit, setLimit] = useState<number>(50);
+  const audit = useAuditLog(enabled, limit);
+  const entries: AuditEntry[] = audit.data?.entries ?? [];
+
+  return <Panel title="Action audit log" aside={<div className="inline-form">
+    <select className="field field-compact" aria-label="Audit log limit" value={limit} onChange={e => setLimit(Number(e.target.value))}>
+      {AUDIT_LIMITS.map(option => <option key={option} value={option}>Latest {option}</option>)}
+    </select>
+    <Button type="button" variant="ghost" disabled={audit.isFetching} onClick={() => void audit.refetch()}>
+      <RefreshCw size={14} aria-hidden="true" />Refresh
+    </Button>
+  </div>}>
+    <div className="panel-body">
+      <p className="field-help">Newest-first record of sign-in and workspace mutations from <code className="mono">audit.jsonl</code>. Prompts, ticket prose, file contents, and credentials are never stored.</p>
+      {audit.isError ? <ErrorPlate title="Audit log could not load" error={audit.error} action={<Button onClick={() => void audit.refetch()}>Try again</Button>} />
+        : audit.isLoading ? <Loading label="Loading audit log…" />
+          : entries.length === 0 ? <p className="quiet">No audit entries recorded yet.</p>
+            : <div className="table-scroll">
+              <table className="account-table">
+                <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Outcome</th><th>Detail</th></tr></thead>
+                <tbody>
+                  {entries.map((entry, index) => <tr key={`${entry.at}-${entry.action}-${entry.target ?? ""}-${index}`}>
+                    <td className="annotation"><time dateTime={entry.at}>{formatDate(entry.at)}</time></td>
+                    <td className="mono">{entry.actor}{entry.via && <span className="quiet"> · {entry.via}</span>}</td>
+                    <td className="mono">{entry.action}</td>
+                    <td className="mono">{entry.target || "—"}</td>
+                    <td><Stamp hue={auditOutcomeHue(entry.outcome)}>{entry.outcome}</Stamp></td>
+                    <td className="quiet">{entry.detail || "—"}</td>
+                  </tr>)}
+                </tbody>
+              </table>
+            </div>}
+    </div>
+  </Panel>;
+}
 
 const roleDescription = (role: Role) =>
   role === "admin" ? "Full control, including agents, procedures, and accounts"
@@ -130,14 +176,17 @@ export function UsersPage() {
       </Panel>
       <Panel title="Existing accounts" aside={<span className="quiet annotation"><UserCog size={14} aria-hidden="true" /> {users.length} account{users.length === 1 ? "" : "s"}</span>}>
         <div className="panel-body">
-          <table className="account-table">
-            <thead><tr><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>
-              {users.map(account => <AccountRow key={account.username} account={account} self={self} />)}
-            </tbody>
-          </table>
+          <div className="table-scroll">
+            <table className="account-table">
+              <thead><tr><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                {users.map(account => <AccountRow key={account.username} account={account} self={self} />)}
+              </tbody>
+            </table>
+          </div>
         </div>
       </Panel>
+      <AuditLogPanel enabled={isAdmin} />
     </div>
   </>;
 }

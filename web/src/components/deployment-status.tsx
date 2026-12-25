@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Button, Panel, Stamp, type StampHue } from "./ui";
 import type { useDeploymentStatus } from "../hooks/use-agents";
 import type { Deployment, ManifestDefinitions } from "../lib/types/agent";
@@ -25,8 +26,11 @@ export function DeploymentPanel({ status, resource, previewed, onEdit, editing }
   onEdit?: (name: string) => void;
   editing?: boolean;
 }) {
+  const [filter, setFilter] = useState("");
   const deployed = status.data?.resources ?? [];
   const missing = previewed.filter(name => !deployed.some(item => item.name === name));
+  const query = filter.trim().toLowerCase();
+  const visible = query ? deployed.filter(item => item.name.toLowerCase().includes(query)) : deployed;
 
   return <Panel title="Deployment status" aside={status.data?.enabled || status.isError ?
     <Button type="button" variant="ghost" disabled={status.isFetching} onClick={() => void status.refetch()}>Refresh</Button> : undefined}>
@@ -35,8 +39,13 @@ export function DeploymentPanel({ status, resource, previewed, onEdit, editing }
         : status.isError ? <p className="field-help" role="status">{status.error.message}</p>
         : !status.data?.enabled ? <p className="field-help">Live status is off. Configure read-only cluster access to see deployments{resource === "mcp-servers" ? " and discovered tools" : ""}.</p>
         : deployed.length === 0 && missing.length === 0 ? <p className="field-help">No deployments in this namespace.</p>
-        : <ul className="agent-deployments">
-          {deployed.map(item => {
+        : <>
+          {deployed.length > 1 && <input type="search" className="field field-compact" value={filter}
+            onChange={event => setFilter(event.target.value)} placeholder="Filter deployments…"
+            aria-label={`Filter ${resource.replace("-", " ")} deployments`} />}
+          {visible.length === 0 && missing.length === 0 ? <p className="field-help">No deployments match this filter.</p>
+            : <ul className="agent-deployments">
+              {visible.map(item => {
             const [label, hue] = stateLabels[item.state];
             const accepted = item.state === "ready" && (resource === "models" || resource === "mcp-servers") && item.tools === null;
             return <li key={item.name}>
@@ -58,8 +67,9 @@ export function DeploymentPanel({ status, resource, previewed, onEdit, editing }
               </details> : <p className="field-help">No tools discovered.</p>)}
             </li>;
           })}
-          {missing.map(name => <li key={name} className="agent-deployment-title"><code>{name}</code><Stamp>Not deployed</Stamp></li>)}
-        </ul>}
+              {missing.map(name => <li key={name} className="agent-deployment-title"><code>{name}</code><Stamp>Not deployed</Stamp></li>)}
+            </ul>}
+        </>}
     </div>
   </Panel>;
 }

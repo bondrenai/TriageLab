@@ -180,6 +180,57 @@ func TestCLIPauseWritesTaskBoundRequestWithoutClaimingSuspension(t *testing.T) {
 	}
 }
 
+func TestCLISteerQueuesGuidanceAndRefusesTicketRuns(t *testing.T) {
+	ticketState := cliState()
+	ticketState.Trigger, ticketState.Phase, ticketState.TaskID = "ticket", "running", "ticket-task"
+	ticketPath := savedCLIState(t, ticketState)
+	runner := investigation.Investigator{Client: noLifecycleCalls(t), Config: ticketState.Config}
+	var out, stderr bytes.Buffer
+	if code := runSavedInvestigation(context.Background(), "steer", &runOptions{reportPath: ticketPath, description: "Check cursor tie-breaker"}, &runner, &out, &stderr); code != 2 || !strings.Contains(stderr.String(), "signed-in workspace") {
+		t.Fatalf("ticket steer: code=%d stdout=%s stderr=%s", code, &out, &stderr)
+	}
+
+	state := cliState()
+	state.Phase, state.TaskID = "running", "current-task"
+	path := savedCLIState(t, state)
+	runner = investigation.Investigator{Client: noLifecycleCalls(t), Config: state.Config}
+	out.Reset()
+	stderr.Reset()
+	if code := runSavedInvestigation(context.Background(), "steer", &runOptions{reportPath: path, description: "Focus on created_at,id"}, &runner, &out, &stderr); code != 4 {
+		t.Fatalf("inactive process accepted steer: code=%d stdout=%s stderr=%s", code, &out, &stderr)
+	}
+	lock, err := os.OpenFile(filepath.Join(filepath.Dir(path), ".lifecycle.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	stderr.Reset()
+	if code := runSavedInvestigation(context.Background(), "steer", &runOptions{reportPath: path, description: "Focus on created_at,id"}, &runner, &out, &stderr); code != 0 || !strings.Contains(out.String(), "Steering queued") {
+		t.Fatalf("steer request: code=%d stdout=%s stderr=%s", code, &out, &stderr)
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(path), "steer-request.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		RunID       string `json:"run_id"`
+		Round       int    `json:"round"`
+		TaskID      string `json:"task_id"`
+		Actor       string `json:"actor"`
+		Description string `json:"description"`
+	}
+	if err := json.Unmarshal(data, &request); err != nil {
+		t.Fatal(err)
+	}
+	if request.RunID != state.RunID || request.Round != state.Round || request.TaskID != state.TaskID || request.Actor != "cli" || request.Description != "Focus on created_at,id" {
+		t.Fatalf("unexpected steer request: %+v", request)
+	}
+}
+
 func TestCLICloseUsesSavedIDsAndImmutableExecutionSettings(t *testing.T) {
 	state := cliState()
 	state.Config.Agent, state.Config.Template = "saved-investigator", "saved-template"

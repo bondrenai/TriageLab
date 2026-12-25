@@ -45,6 +45,27 @@ triagelab pause --report <report.json> [options]
 | `--report` | (none) | saved report.json for pause, resume, close, or cleanup |
 | `--telemetry` | (none) | optional OTLP telemetry configuration exporting logs, metrics, and traces |
 
+## steer
+
+Queue operator guidance for an active manual investigation so its next round starts in the same live sandbox and session at the next poll boundary. Works on release and fork controllers; ticket runs must be steered in the signed-in workspace.
+
+```text
+triagelab steer --report <report.json> --description <guidance> [options]
+```
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config` | (none) | JSON configuration (default: built-in localhost settings) |
+| `--description` | (none) | local issue description |
+| `--description-file` | (none) | UTF-8 issue description file |
+| `--exclude` | (repeatable) | glob pattern excluding repository files or directories from ingestion (repeatable) |
+| `--file` | (repeatable) | attachment (repeatable) |
+| `--include` | (repeatable) | glob pattern restricting repository files to ingest (repeatable) |
+| `--log` | (repeatable) | log file (repeatable) |
+| `--repo` | (none) | small local repository or fixture directory |
+| `--report` | (none) | saved report.json for pause, steer, resume, close, or cleanup |
+| `--telemetry` | (none) | optional OTLP telemetry configuration exporting logs, metrics, and traces |
+
 ## resume
 
 Continue a paused manual investigation in its saved sandbox and session with a fresh bounded turn. Saved settings and tools are reused; ticket continuations require review in the signed-in workspace.
@@ -63,7 +84,7 @@ triagelab resume --report <report.json> --description <new-information> [options
 | `--include` | (repeatable) | glob pattern restricting repository files to ingest (repeatable) |
 | `--log` | (repeatable) | log file (repeatable) |
 | `--repo` | (none) | small local repository or fixture directory |
-| `--report` | (none) | saved report.json for pause, resume, close, or cleanup |
+| `--report` | (none) | saved report.json for pause, steer, resume, close, or cleanup |
 | `--telemetry` | (none) | optional OTLP telemetry configuration exporting logs, metrics, and traces |
 
 ## close

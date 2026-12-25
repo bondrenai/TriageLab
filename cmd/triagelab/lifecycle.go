@@ -72,6 +72,23 @@ func runSavedInvestigation(ctx context.Context, command string, opts *runOptions
 		fmt.Fprintln(out, "Pause requested. The report will say paused after evidence collection and sandbox suspension finish.")
 		return 0
 	}
+	if command == "steer" {
+		if state.Trigger == "ticket" {
+			fmt.Fprintln(errout, "Steer ticket investigations in the signed-in workspace to keep ticket approvals bound to the new guidance.")
+			return 2
+		}
+		input, inputErr := ingestRunOptions(opts)
+		if inputErr != nil {
+			fmt.Fprintln(errout, inputErr)
+			return 2
+		}
+		if err := investigation.RequestSteer(dir, input, "cli"); err != nil {
+			fmt.Fprintln(errout, report.Redact(err.Error(), runner.CurrentSecrets()...))
+			return 4
+		}
+		fmt.Fprintln(out, "Steering queued. The next round will start with your guidance at the next poll boundary.")
+		return 0
+	}
 	var result *investigation.Report
 	if command == "resume" {
 		if state.Trigger == "ticket" {
