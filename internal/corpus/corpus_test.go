@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -701,6 +702,15 @@ func TestScorecardIsPrivateAndRedacted(t *testing.T) {
 	if strings.Contains(string(data), "example-secret-value") {
 		t.Fatal("scorecard retained a configured credential")
 	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"commit", "model"} {
+		if _, present := raw[key]; present {
+			t.Fatalf("empty %q should be omitted from scorecard JSON: %s", key, data)
+		}
+	}
 	var decoded Scorecard
 	if err := json.Unmarshal(data, &decoded); err != nil || len(decoded.Cases) != 1 || decoded.Cases[0].Case != "config-bug" {
 		t.Fatalf("scorecard did not round-trip: %v %+v", err, decoded)
@@ -711,5 +721,75 @@ func TestScorecardIsPrivateAndRedacted(t *testing.T) {
 	upstream := Case{Name: "x", Source: &Source{Repository: "o/r", Issue: "https://github.com/o/r/issues/7"}}
 	if upstream.Provenance() != "o/r#7" || (Case{}).Provenance() != "" {
 		t.Fatal("provenance must name the upstream issue and nothing else")
+	}
+}
+
+func TestBuildCommitFormatting(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		info *debug.BuildInfo
+		want string
+	}{
+		{"nil info", nil, ""},
+		{"no vcs settings", &debug.BuildInfo{}, ""},
+		{"modified without revision", &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.modified", Value: "true"}}}, ""},
+		{"clean revision", &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "660f73e1234567890abcdef"}, {Key: "vcs.modified", Value: "false"}}}, "660f73e1234567890abcdef"},
+		{"trimmed revision without modified", &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: " 660f73e "}}}, "660f73e"},
+		{"dirty revision", &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "660f73e"}, {Key: "vcs.modified", Value: "true"}}}, "660f73e-dirty"},
+		{"non-true modified ignored", &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "660f73e"}, {Key: "vcs.modified", Value: "unknown"}}}, "660f73e"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := buildCommit(tc.info); got != tc.want {
+				t.Fatalf("buildCommit() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		if got, want := BuildCommit(), buildCommit(info); got != want {
+			t.Fatalf("BuildCommit() = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestScorecardMetadataRoundTripAndRedaction(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "reports")
+	card := Scorecard{
+		GeneratedAt: "2026-12-24T12:00:00Z", Commit: "660f73e-dirty",
+		Agent: "triagelab-investigator", Model: "gpt-6.2-sol",
+		Template: "triagelab-python", KAgent: "v1.0.0", Total: 0, Cases: []Score{},
+	}
+	path, err := WriteScorecard(directory, card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Scorecard
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Commit != card.Commit || decoded.Model != card.Model {
+		t.Fatalf("round-trip metadata = (%q, %q), want (%q, %q)", decoded.Commit, decoded.Model, card.Commit, card.Model)
+	}
+	// Redaction applies to the new metadata fields too.
+	leaked := Scorecard{
+		GeneratedAt: "2026-12-24T12:00:01Z",
+		Commit:      "660f73e",
+		Agent:       "triagelab-investigator",
+		Model:       "model example-secret-value Bearer leaked-bearer-token",
+		Total:       0, Cases: []Score{},
+	}
+	leakedPath, err := WriteScorecard(directory, leaked, "example-secret-value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	leakedData, err := os.ReadFile(leakedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(leakedData), "example-secret-value") || strings.Contains(string(leakedData), "leaked-bearer-token") {
+		t.Fatalf("scorecard metadata retained credential material: %s", leakedData)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -218,15 +219,55 @@ type Score struct {
 
 type Scorecard struct {
 	GeneratedAt string `json:"generated_at"`
-	Agent       string `json:"agent"`
-	Template    string `json:"template"`
-	KAgent      string `json:"kagent"`
-	Passed      int    `json:"passed"`
+	// Commit is the TriageLab VCS revision from Go build metadata (with "-dirty"
+	// when vcs.modified is true), omitted when unavailable.
+	Commit string `json:"commit,omitempty"`
+	Agent  string `json:"agent"`
+	// Model is caller-supplied (e.g. TRIAGELAB_MODEL); pinned kagent 1.0.0 does
+	// not expose the resolved model name or token usage on the wire.
+	Model    string `json:"model,omitempty"`
+	Template string `json:"template"`
+	KAgent   string `json:"kagent"`
+	Passed   int    `json:"passed"`
 	// NotRun counts cases the go test deadline left no time for. They are
 	// not passes, but they say nothing about the investigator either.
 	NotRun int     `json:"not_run"`
 	Total  int     `json:"total"`
 	Cases  []Score `json:"cases"`
+}
+
+// BuildCommit returns the VCS revision recorded in Go build metadata,
+// appending "-dirty" when the working tree was modified, or "" when
+// unavailable.
+func BuildCommit() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	return buildCommit(info)
+}
+
+func buildCommit(info *debug.BuildInfo) string {
+	if info == nil {
+		return ""
+	}
+	var revision string
+	modified := false
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			revision = strings.TrimSpace(setting.Value)
+		case "vcs.modified":
+			modified = strings.TrimSpace(setting.Value) == "true"
+		}
+	}
+	if revision == "" {
+		return ""
+	}
+	if modified {
+		return revision + "-dirty"
+	}
+	return revision
 }
 
 func Table(scores []Score) string {
