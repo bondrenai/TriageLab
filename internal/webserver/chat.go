@@ -233,7 +233,7 @@ func (s *Server) chatViewLocked(root *os.Root, saved map[string]any, record chat
 	case !identity.Role.AtLeast(auth.RoleUser):
 		view.UnavailableReason = "The user or admin role is required to ask questions."
 	case s.chat == nil:
-		view.UnavailableReason = "Results chat has not been configured for this workspace."
+		view.UnavailableReason = "Results chat has not been configured for this workspace. Start triagelab serve with --chat <config> to enable questions about saved reports."
 	case !terminalChatReport(saved) || s.activeID == record.RunID:
 		view.UnavailableReason = "Questions are available after this investigation finishes or is closed."
 	case view.Status == "answering":

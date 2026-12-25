@@ -32,7 +32,20 @@ export const signIn = (username: string, password: string) =>
 
 export const signOut = () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
 
+export interface AuditEntry {
+  at: string;
+  actor: string;
+  via?: string;
+  action: string;
+  target?: string;
+  outcome: string;
+  detail?: string;
+}
+
 export const listAccounts = () => request<{ users: Account[] }>("/api/auth/admin/users");
+
+export const listAuditEntries = (limit = 50) =>
+  request<{ entries: AuditEntry[] }>(`/api/auth/admin/audit?limit=${encodeURIComponent(limit)}`);
 
 export const createAccount = (input: { username: string; password: string; role: Role }) =>
   request<{ users: Account[] }>("/api/auth/admin/users", { method: "POST", body: JSON.stringify(input) });

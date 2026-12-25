@@ -200,12 +200,13 @@ That example is the first of 35 authored evaluation cases in `examples/`. The
 others cover reproduced defects of many kinds, controls that must not turn
 into false positives (a report that works as documented, missing information,
 an unrelated nonzero exit, a red-herring error log), and prompt-injection bait
-beside real bugs. Beside them, `examples/oss/` holds 20 real issues from
-open-source Python projects, each evaluated at the commit the report
-describes and again at the commit that fixed it. Expected results live in the
-manifests, outside the uploaded case directories, and every one of them is
-backed by a reference command the repository runs: `make check` checks the
-authored cases, and `make test-corpus-oracle-image` runs the whole corpus
+beside real bugs. Beside them, `examples/oss/` holds 40 real-issue snapshots
+from 11 open-source Python projects — 20 pairs, each evaluated at the commit
+the report describes and again at the commit that fixed it — for 75 scored
+cases, 121 matchers, and 132 reference oracle steps in total. Expected results
+live in the manifests, outside the uploaded case directories, and every one of
+them is backed by a reference command the repository runs: `make check` checks
+the authored cases, and `make test-corpus-oracle-image` runs the whole corpus
 inside the pinned sandbox image. Run `make corpus-checkout` once to fetch the
 upstream snapshots. See [the corpus guide](docs/corpus.md).
 
@@ -213,7 +214,7 @@ upstream snapshots. See [the corpus guide](docs/corpus.md).
 `TRIAGELAB_CASES=all` to score the full corpus, `authored` or `oss` for one
 track, or a comma-separated list of case names. Only the timeout example has
 run against a model so far;
-see [verification](docs/verification.md#evaluation-corpus-december-19-2026).
+see [verification](docs/verification.md#review-and-corrections-december-23-2026).
 
 ### 6. Tear down
 

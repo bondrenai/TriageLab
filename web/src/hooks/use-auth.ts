@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  createAccount, createClient, getSession, listAccounts, listClients, removeAccount, removeClient,
+  createAccount, createClient, getSession, listAccounts, listAuditEntries, listClients, removeAccount, removeClient,
   rotateClientSecret, setAccountPassword, signIn, signOut, updateAccount, updateClient,
   type IssuedSecret, type Role, type Scope,
 } from "../lib/auth";
@@ -32,11 +32,16 @@ export function useSignOut() {
   });
 }
 
-const refreshAccounts = (client: ReturnType<typeof useQueryClient>) => () =>
-  client.invalidateQueries({ queryKey: queryKeys.accounts });
+const refreshAccounts = (client: ReturnType<typeof useQueryClient>) => () => {
+  void client.invalidateQueries({ queryKey: queryKeys.auditLogs });
+  return client.invalidateQueries({ queryKey: queryKeys.accounts });
+};
 
 export const useAccounts = (enabled: boolean) =>
   useQuery({ queryKey: queryKeys.accounts, queryFn: listAccounts, enabled });
+
+export const useAuditLog = (enabled: boolean, limit = 50) =>
+  useQuery({ queryKey: queryKeys.auditLog(limit), queryFn: () => listAuditEntries(limit), enabled });
 
 export function useCreateAccount() {
   const client = useQueryClient();
@@ -65,8 +70,10 @@ export function useRemoveAccount() {
   return useMutation({ mutationFn: (username: string) => removeAccount(username), onSuccess: refreshAccounts(client) });
 }
 
-const refreshClients = (client: ReturnType<typeof useQueryClient>) => () =>
-  client.invalidateQueries({ queryKey: queryKeys.apiClients });
+const refreshClients = (client: ReturnType<typeof useQueryClient>) => () => {
+  void client.invalidateQueries({ queryKey: queryKeys.auditLogs });
+  return client.invalidateQueries({ queryKey: queryKeys.apiClients });
+};
 
 export const useClients = (enabled: boolean) =>
   useQuery({ queryKey: queryKeys.apiClients, queryFn: listClients, enabled });

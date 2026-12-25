@@ -14,7 +14,10 @@ with its own tracked cases and procedures. Credentials stay on the server:
 Zendesk authorizes through its browser OAuth flow, and the other sources
 either store a token pasted by the admin or read one from a named environment
 variable. That variable must be the source's own: the workspace's kagent, MCP,
-chat, and sign-in credentials are refused. Connections persist in `<output>/.tickets/registry.json` (mode
+chat, and sign-in credentials are refused. GitHub, Linear, and Zendesk connect
+only to their fixed HTTPS services (no custom origin field); GitLab, Jira, and
+Bondren accept custom origins and permit `http://127.0.0.1` for local
+development and testing. Connections persist in `<output>/.tickets/registry.json` (mode
 0600) and reopen on restart. Changing a connection's account or repository
 resets that connection's tracked cases after an explicit confirmation and
 requires the token again.

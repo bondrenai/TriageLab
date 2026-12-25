@@ -114,8 +114,8 @@ func registerRunFlags(flags *flag.FlagSet, command string) *runOptions {
 		flags.StringVar(&opts.clientsPath, "clients", "", "API client file for OAuth access (default <output>/.auth/clients.json)")
 	case "pause", "close", "cleanup":
 		flags.StringVar(&opts.reportPath, "report", "", "saved report.json for pause, resume, close, or cleanup")
-	case "resume":
-		flags.StringVar(&opts.reportPath, "report", "", "saved report.json for pause, resume, close, or cleanup")
+	case "resume", "steer":
+		flags.StringVar(&opts.reportPath, "report", "", "saved report.json for pause, steer, resume, close, or cleanup")
 		flags.StringVar(&opts.description, "description", "", "local issue description")
 		flags.StringVar(&opts.descriptionFile, "description-file", "", "UTF-8 issue description file")
 		flags.StringVar(&opts.repo, "repo", "", "small local repository or fixture directory")
@@ -204,7 +204,7 @@ func main() {
 
 func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode int) {
 	if len(args) == 0 {
-		fmt.Fprintln(errout, "Usage: triagelab <investigate|pause|resume|close|serve|doctor|cleanup|manifest|agent-manifest|mcp-manifest|code-search-mcp|user|docs|version> [options]")
+		fmt.Fprintln(errout, "Usage: triagelab <investigate|pause|steer|resume|close|serve|doctor|cleanup|manifest|agent-manifest|mcp-manifest|code-search-mcp|user|docs|version> [options]")
 		return 2
 	}
 	command, args := args[0], args[1:]
@@ -313,7 +313,7 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 		return runUserCommand(args, out, errout, os.Stdin)
 	case "docs":
 		return runDocsCommand(args, out, errout)
-	case "investigate", "pause", "resume", "close", "serve", "doctor", "cleanup":
+	case "investigate", "pause", "steer", "resume", "close", "serve", "doctor", "cleanup":
 	default:
 		fmt.Fprintln(errout, "Unknown command:", command)
 		return 2
@@ -435,7 +435,7 @@ func run(ctx context.Context, args []string, out, errout io.Writer) (exitCode in
 		commandSpan.End()
 	}()
 	switch command {
-	case "pause", "resume", "close":
+	case "pause", "steer", "resume", "close":
 		return runSavedInvestigation(ctx, command, opts, &runner, out, errout)
 	case "serve":
 		if err := restorePrivateModes(opts.output); err != nil {

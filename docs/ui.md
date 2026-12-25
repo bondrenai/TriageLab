@@ -164,7 +164,12 @@ Three roles are enforced server-side on every API route:
 | admin | Everything, including saving kagent definitions, ticket procedures, connections, and account management | |
 
 Each report records `started_by`. Sign-in attempts are rate-limited per
-account. There is no per-user action audit log yet.
+account. Security-relevant and state-changing actions append opaque
+identifiers and fixed outcome labels (never prompts, ticket prose, file
+contents, raw errors, or credentials) to `<output>/.auth/audit.jsonl`, rotating
+to one previous generation at 8 MiB. Admins can browse the newest entries in
+the **Action audit log** panel on **Accounts**, or read them through
+`GET /api/auth/admin/audit?limit=1..500`.
 
 ### API clients
 
